@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "loot_tables.h"
+#include "jigsaw_loot.h"
 #include "loot_table_context.h"
 #include "../biomes.h"
 
@@ -140,6 +141,9 @@ int init_loot_table_name(const LootTableContext** context, const char* loot_tabl
             lo = mid + 1;
         }
     }
+    int result = init_jigsaw_loot_table(context, loot_table, version);
+    if (result >= 0)
+        return result;
     fprintf(stderr, "ERR init_loot_table_name: unsupported loot_table %s\n", loot_table);
     *context = NULL;
     return 0;
@@ -171,7 +175,8 @@ int init_abandoned_mineshaft(const LootTableContext** context, int version) {
 int init_bastion_bridge(const LootTableContext** context, int version) {
     if (version < MC_1_16_5) *context = init_bastion_bridge_1_16_1();
     else if (version < MC_1_20) *context = init_bastion_bridge_1_16_5();
-    else *context = init_bastion_bridge_1_20();
+    else if (version < MC_1_21_1) *context = init_bastion_bridge_1_20();
+    else return init_jigsaw_loot_table(context, "chests/bastion_bridge", version);
     return version > MC_1_15;
 }
 

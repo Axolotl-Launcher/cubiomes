@@ -1,6 +1,8 @@
 #ifndef ITEMS_H
 #define ITEMS_H
 
+#include "jigsaw_items.h"
+
 enum Item {
     ITEM_UNKNOWN = -1,
     ITEM_ABANDONED_CAMP_MAP = 0,
@@ -187,6 +189,10 @@ enum Item {
     ITEM_WIND_CHARGE,
     ITEM_WOODEN_AXE,
     ITEM_WOODLAND_MANSION_MAP,
+    // Append extension IDs here to preserve the values of upstream items.
+#define JIGSAW_ITEM(id, name) id,
+    CUBIOMES_JIGSAW_ITEMS(JIGSAW_ITEM)
+#undef JIGSAW_ITEM
     NUM_ITEMS
 };
 

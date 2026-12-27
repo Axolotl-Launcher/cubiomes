@@ -4,6 +4,7 @@
 #include "features/abandoned_camp.h"
 #include "features/end_city.h"
 #include "features/fortress.h"
+#include "features/jigsaw.h"
 #include "features/mineshaft.h"
 #include "features/ocean_ruin.h"
 #include "features/stronghold.h"
@@ -441,12 +442,45 @@ int getStructureSaltConfig(int structureType, int mc, int biome, StructureSaltCo
         else if (mc < MC_1_19_4) *ssconf = ss_buried_treasure_118;
         else *ssconf = ss_buried_treasure_1194;
         return mc >= MC_1_13;
+    case Ancient_City:
+        *ssconf = (StructureSaltConfig){7, mc < MC_1_19_4 ? 2 : 0};
+        return mc >= MC_1_19_2;
+    case Trial_Chambers:
+        *ssconf = (StructureSaltConfig){3, 4};
+        return mc >= MC_1_21_1;
+    case Village: {
+        if (mc < MC_1_14 || !isViableFeatureBiome(mc, Village, biome))
+            return 0;
+        if (mc < MC_1_18) {
+            *ssconf = mc < MC_1_16_1 ? (StructureSaltConfig){3, 9}
+                                     : (StructureSaltConfig){4, 11};
+            return 1;
+        }
+        int index;
+        switch (biome) {
+        case desert: index = 0; break;
+        case meadow: case plains: index = 1; break;
+        case savanna: index = 2; break;
+        case snowy_tundra: index = 3; break;
+        case taiga: index = 4; break;
+        default: return 0;
+        }
+        if (mc < MC_1_19_4) {
+            // Earlier registries put plains before desert.
+            if (index < 2) index ^= 1;
+            index += mc == MC_1_18 ? 13 : 14;
+        } else {
+            index += mc < MC_26_3 ? 21 : 39;
+        }
+        *ssconf = (StructureSaltConfig){4, index};
+        return 1;
+    }
     case Bastion:
         if (mc < MC_1_19_2) *ssconf = ss_bastion_remnant_116;
         else if (mc < MC_1_19_4) *ssconf = ss_bastion_remnant_1192;
         else if (mc < MC_26_3) *ssconf = ss_bastion_remnant_1194;
         else *ssconf = ss_bastion_remnant_263;
-        return mc >= MC_1_16;
+        return mc >= MC_1_16_1;
     case Desert_Pyramid:
         if (mc < MC_1_16_1) *ssconf = ss_desert_pyramid_113;
         else if (mc < MC_1_19_2) *ssconf = ss_desert_pyramid_1161;
@@ -3074,6 +3108,10 @@ int getStructurePieces(Piece *list, int n, int stype, StructureSaltConfig ssconf
     int minBlockZ = posZ & ~15;
     const int legacy = mc <= MC_1_17;
     switch (stype) {
+    case Village:
+    case Ancient_City:
+    case Trial_Chambers:
+        return getJigsawPieces(list, n, stype, ssconf, sv, mc, seed, posX, posZ, NULL);
     case Desert_Pyramid: {
         Piece* p = list;
         p->name = "TeDP";
@@ -3447,8 +3485,12 @@ int getStructurePieces(Piece *list, int n, int stype, StructureSaltConfig ssconf
         return count;
     }
     case Bastion: {
-        // TODO: simulate all pieces
-        // this only simulates bastion pieces that always generate and have a chest
+        // Preserve the historical one-slot result for existing callers.
+        if (n != 1 || !sv)
+            return getJigsawPieces(list, n, stype, ssconf, sv, mc, seed, posX, posZ, NULL);
+        if (!list || mc < MC_1_16_1 || sv->start > 3 || sv->rotation > 3)
+            return -1;
+        *list = (Piece){0};
         RandomSource rnd = {.type = legacy ? JAVA_RANDOM : XOROSHIRO_J};
         switch (sv->start) {
         case 0 /* units/air_base */: {

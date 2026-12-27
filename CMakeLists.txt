@@ -47,6 +47,7 @@ set(HEADERS
     features/abandoned_camp.h
 	features/end_city.h
 	features/fortress.h
+	features/jigsaw.h
     features/mineshaft.h
     features/ocean_ruin.h
 	features/ore.h
@@ -55,6 +56,7 @@ set(HEADERS
 	features/stronghold.h
 	features/village.h
 	loot/items.h
+	loot/jigsaw_items.h
 	loot/logging.h
 	loot/loot_functions.h
 	loot/loot_tables.h
@@ -166,6 +168,9 @@ set(SOURCES
 	features/abandoned_camp.c
 	features/end_city.c
 	features/fortress.c
+	features/jigsaw.c
+	features/jigsaw_aquifer.c
+	features/jigsaw_surface.c
     features/mineshaft.c
     features/ocean_ruin.c
 	features/ore.c
@@ -173,6 +178,7 @@ set(SOURCES
 	features/stronghold.c
 	features/village.c
 	loot/items.c
+	loot/jigsaw_loot.c
 	loot/loot_functions.c
 	loot/loot_tables.c
 	loot/loot_table_context.c
@@ -286,6 +292,14 @@ endif()
 
 install(TARGETS cubiomes cubiomes_static DESTINATION lib)
 install(FILES ${HEADERS} DESTINATION include)
+# Keep the existing flat install and also support source-tree include paths.
+# Feature and loot headers refer to core headers via ../.
+foreach(header IN LISTS HEADERS)
+	get_filename_component(subdir "${header}" DIRECTORY)
+	if(subdir)
+		install(FILES "${header}" DESTINATION "include/${subdir}")
+	endif()
+endforeach()
 
 option(EXPORT_HEADERS "Export project headers" OFF)
 

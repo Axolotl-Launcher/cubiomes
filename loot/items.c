@@ -4,6 +4,12 @@
 #include "../biomes.h"
 #include "items.h"
 
+static const struct { const char *name; int id; } jigsaw_items[] = {
+#define JIGSAW_ITEM(id, name) {name, id},
+    CUBIOMES_JIGSAW_ITEMS(JIGSAW_ITEM)
+#undef JIGSAW_ITEM
+};
+
 int item_name2global_id(const char* name) {
     static const struct { const char *name; int id; } items[] = {
         {"minecraft:abandoned_camp_map", ITEM_ABANDONED_CAMP_MAP},
@@ -204,6 +210,9 @@ int item_name2global_id(const char* name) {
             lo = mid + 1;
         }
     }
+    for (size_t i = 0; i < sizeof(jigsaw_items) / sizeof(*jigsaw_items); i++)
+        if (strcmp(name, jigsaw_items[i].name) == 0)
+            return jigsaw_items[i].id;
     fprintf(stderr, "ERR item_name2global_id: unknown item %s\n", name);
     return ITEM_UNKNOWN;
 }
@@ -214,6 +223,9 @@ const char* global_id2item_name(int global_id, int mc) {
         if (global_id == ITEM_IRON_CHAIN) return "minecraft:iron_chain";
     }
     switch (global_id) {
+#define JIGSAW_ITEM(id, name) case id: return name;
+    CUBIOMES_JIGSAW_ITEMS(JIGSAW_ITEM)
+#undef JIGSAW_ITEM
     case ITEM_ABANDONED_CAMP_MAP: return "minecraft:abandoned_camp_map";
     case ITEM_ACTIVATOR_RAIL: return "minecraft:activator_rail";
     case ITEM_AIR: return "minecraft:air";
