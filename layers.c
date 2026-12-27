@@ -130,22 +130,22 @@ int mapZoomFuzzy(const Layer * l, int * out, int x, int z, int w, int h)
 
             uint32_t cs = ss;
             cs += chunkX;
-            cs *= cs * 1284865837 + 4150755663;
+            cs *= cs * 1284865837U + 4150755663U;
             cs += chunkZ;
-            cs *= cs * 1284865837 + 4150755663;
+            cs *= cs * 1284865837U + 4150755663U;
             cs += chunkX;
-            cs *= cs * 1284865837 + 4150755663;
+            cs *= cs * 1284865837U + 4150755663U;
             cs += chunkZ;
 
             buf[idx] = v00;
             buf[idx + newW] = (cs >> 24) & 1 ? v01 : v00;
             idx++;
 
-            cs *= cs * 1284865837 + 4150755663;
+            cs *= cs * 1284865837U + 4150755663U;
             cs += st;
             buf[idx] = (cs >> 24) & 1 ? v10 : v00;
 
-            cs *= cs * 1284865837 + 4150755663;
+            cs *= cs * 1284865837U + 4150755663U;
             cs += st;
             int r = (cs >> 24) & 3;
             buf[idx + newW] = r==0 ? v00 : r==1 ? v10 : r==2 ? v01 : v11;
@@ -176,7 +176,7 @@ static inline int select4(uint32_t cs, uint32_t st, int v00, int v01, int v10, i
     } else if (cv01 > cv00) {
         v = v01;
     } else {
-        cs *= cs * 1284865837 + 4150755663;
+        cs *= cs * 1284865837U + 4150755663U;
         cs += st;
         int r = (cs >> 24) & 3;
         v = r==0 ? v00 : r==1 ? v10 : r==2 ? v01 : v11;
@@ -234,18 +234,18 @@ int mapZoom(const Layer * l, int * out, int x, int z, int w, int h)
 
             uint32_t cs = ss;
             cs += chunkX;
-            cs *= cs * 1284865837 + 4150755663;
+            cs *= cs * 1284865837U + 4150755663U;
             cs += chunkZ;
-            cs *= cs * 1284865837 + 4150755663;
+            cs *= cs * 1284865837U + 4150755663U;
             cs += chunkX;
-            cs *= cs * 1284865837 + 4150755663;
+            cs *= cs * 1284865837U + 4150755663U;
             cs += chunkZ;
 
             buf[idx] = v00;
             buf[idx + newW] = (cs >> 24) & 1 ? v01 : v00;
             idx++;
 
-            cs *= cs * 1284865837 + 4150755663;
+            cs *= cs * 1284865837U + 4150755663U;
             cs += st;
             buf[idx] = (cs >> 24) & 1 ? v10 : v00;
 

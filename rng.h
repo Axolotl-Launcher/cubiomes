@@ -118,9 +118,11 @@ int32_t floormod(int32_t a, int32_t b) {
 }
 
 static inline uint64_t getSeedAt(int x, int y, int z) {
-    int64_t l = (int64_t)(x * 3129871) ^ (int64_t)z * 116129781L ^ (int64_t)y;
-    l = l * l * 42317861L + l * 11L;
-    return (uint64_t) (l >> 16);
+    // Java performs the X product in 32 bits before sign extending it.
+    // The remaining arithmetic wraps in 64 bits, followed by a signed shift.
+    uint64_t l = (int32_t)((uint32_t)x * 3129871U) ^ (int64_t)z * 116129781L ^ (int64_t)y;
+    l = l * l * 42317861ULL + l * 11ULL;
+    return (uint64_t)((int64_t)l >> 16);
 }
 
 ///=============================================================================
