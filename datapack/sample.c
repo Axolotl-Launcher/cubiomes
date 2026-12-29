@@ -88,11 +88,15 @@ static double compute(Sample *s, const Expression *e)
     case SPLINE: return curve(s, e, (float)a);
     case FOLDED: return folded((float)a);
     case OFFSET: {
-        float w = evaluate(s, e->c);
-        float args[4] = {(float)a, (float)evaluate(s, e->b), folded(w), w};
-        return getSpline(s->bn->sp, args) + 0.015F;
+        float args[4] = {(float)a, (float)evaluate(s, e->b),
+            (float)evaluate(s, e->data.folded), (float)evaluate(s, e->c)};
+        // Keep the vanilla spline bias inside the replaceable offset node.
+        return (getSpline(s->bn->sp, args) + 0.015F) - 83.0/160.0;
     }
-    case DEPTH: return 1.0 - (s->y * 4) / 128.0 - 83.0/160.0 + a;
+    case DEPTH: {
+        double gradient = 1.0 - s->y / 32.0;
+        return (gradient > 1.5 ? 1.5 : gradient < -1.5 ? -1.5 : gradient) + a;
+    }
     case SAMPLE: case SHIFT_X: case SHIFT_Z: case SHIFT_ALL: {
         const Sampler *sampler = &e->data.sampler;
         const DoublePerlinNoise *n = sampler->custom ?

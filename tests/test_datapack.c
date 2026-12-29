@@ -192,6 +192,33 @@ static int test_vanilla(void)
     return ret;
 }
 
+static int test_partial_router(void)
+{
+    // At block Y=64 the vertical gradient contributes 0.5. Replacing the
+    // offset removes the entire spline and its vertical bias.
+    const char *json = PACK(BIOME "," PRESET "{\"type\":\"multi_noise\",\"biomes\":["
+        POINT("test:steppe",0,0,0,0,0.5,0) "," POINT("minecraft:plains",0,0,0,0,0,0)
+        "]}}}}},\"data/minecraft/worldgen/density_function/overworld/offset.json\":0,"
+        STRUCTURE "," SET);
+    DataPack *dp = load(json);
+    if (!dp) return 1;
+    int ret = 0;
+    ASSERT_EQ(ret, getDataPackWarnings(dp), (unsigned)DP_TERRAIN);
+    ASSERT_TRUE(ret, isDataPackStructureEstimated(dp, 0));
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 42));
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 0, 16, 0), biomeId(dp, "test:steppe"));
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 0, 32, 0), plains);
+    freeDataPack(dp);
+
+    // A terrain-only override must not force a different biome sampler.
+    dp = load(PACK("\"data/minecraft/worldgen/density_function/overworld/final_density.json\":0"));
+    if (!dp) return 1;
+    ASSERT_EQ(ret, getDataPackWarnings(dp), (unsigned)DP_TERRAIN);
+    ASSERT_EQ(ret, hasDataPackBiomeSource(dp, DIM_OVERWORLD), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
 static int test_modern_climate(void)
 {
     // On either side of X=0, select a temperature by a different expression.
@@ -303,6 +330,7 @@ static int invalid(const char *json, const char *part)
 int main(void)
 {
     int ret = test_probe(0,0) + test_probe(1,0) + test_probe(0,1) + test_ordered_tags() + test_vanilla();
+    ret += test_partial_router();
     ret += test_edges() + test_preset() + test_modern_climate() + test_default_parameters();
     ret += invalid("{}", "array");
     ret += invalid("{\"packs\":[]} trailing", "JSON");

@@ -42,6 +42,7 @@ struct Expression {
     double low, high;
     union {
         Sampler sampler;
+        Expression *folded;
         struct { int count; Knot *points; } spline;
         struct { double from, to; int axis; } gradient;
         struct { double *bounds; Expression **values; int count; } intervals;

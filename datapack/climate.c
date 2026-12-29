@@ -60,6 +60,7 @@ static Expression *builtin(Builder *b, int i, int depth)
         e->a = standard(b, CONTINENTS, depth);
         e->b = standard(b, EROSION, depth);
         e->c = standard(b, RIDGES, depth);
+        e->data.folded = standard(b, RIDGES_FOLDED, depth);
         break;
     case RIDGES_FOLDED:
         e->op = FOLDED;
@@ -284,6 +285,24 @@ static Expression *expression(Builder *b, const cJSON *v, int depth)
     return b->failed ? NULL : e;
 }
 
+// Packs can replace a terrain function without supplying noise settings.
+// These roots influence the vanilla height projection but are not biome axes.
+static int terrainOverride(const Builder *b)
+{
+    static const char *roots[] = {
+        "factor", "jaggedness", "sloped_cheese", "final_density",
+        "chunk_surface_level", "preliminary_surface_level"
+    };
+    const char *prefix = b->pack->flags & LARGE_BIOMES ? "overworld_large_biomes" : "overworld";
+    for (size_t i = 0; i < sizeof(roots)/sizeof(*roots); i++) {
+        char id[DP_ID];
+        snprintf(id, sizeof(id), "%s/%s", prefix, roots[i]);
+        if (dpGet(b, DP_REG_DENSITY, id)) return 1;
+    }
+    return dpGet(b, DP_REG_DENSITY, "overworld/base_3d_noise") ||
+        dpGet(b, DP_REG_NOISE, "jagged");
+}
+
 int dpClimate(Builder *b, const cJSON *settings)
 {
     DataPack *dp = b->pack;
@@ -291,24 +310,27 @@ int dpClimate(Builder *b, const cJSON *settings)
     if (settings && !cJSON_IsObject(router))
         return dpFail(b, "Missing Overworld noise router", NULL);
     int custom = router != NULL;
-    for (int i = 0; i < STANDARD_COUNT && !custom; i++) {
+    if (field(router, "final_density") || field(settings, "noise") || terrainOverride(b))
+        dp->warnings |= DP_TERRAIN;
+    for (int i = 0; i < STANDARD_COUNT; i++) {
         char name[DP_ID];
         pathOf(dp, i, name);
-        custom = dpGet(b, DP_REG_DENSITY, name) != NULL;
+        if (!dpGet(b, DP_REG_DENSITY, name)) continue;
+        custom = 1;
+        if (i >= CONTINENTS) dp->warnings |= DP_TERRAIN;
     }
     static const char *noises[] = {
         "temperature", "vegetation", "continentalness", "erosion", "offset", "ridge"
     };
-    for (int i = 0; i < 6 && !custom; i++) {
+    for (int i = 0; i < 6; i++) {
         char name[DP_ID];
         snprintf(name, sizeof(name), "%s%s", noises[i],
             i < 4 && (dp->flags & LARGE_BIOMES) ? "_large" : "");
-        custom = dpGet(b, DP_REG_NOISE, name) != NULL;
+        if (!dpGet(b, DP_REG_NOISE, name)) continue;
+        custom = 1;
+        if (i >= NP_CONTINENTALNESS) dp->warnings |= DP_TERRAIN;
     }
-    if (!custom) return 1;
-    if (settings && (field(router, "final_density") || field(settings, "noise")))
-        dp->warnings |= DP_TERRAIN;
-    if (dp->source[DIM_OVERWORLD+1].fixed != none) return 1;
+    if (!custom || dp->source[DIM_OVERWORLD+1].fixed != none) return 1;
     Climate *c = dp->climate = dpAlloc(b, 1, sizeof(*c));
     if (!c) return 0;
     for (int i = 0; i < 6; i++) {
