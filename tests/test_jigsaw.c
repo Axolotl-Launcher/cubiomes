@@ -125,6 +125,7 @@ static int test_outpost_and_excavation(void)
     ASSERT_EQ(ret, markers[0].pos.x, -9);
     ASSERT_EQ(ret, markers[0].pos.y, 76);
     ASSERT_EQ(ret, markers[0].pos.z, -10);
+    ASSERT_TRUE(ret, !isOutpostOvergrown(markers[0].pos));
     ASSERT_EQ(ret, pieces[3].chestCount, 1);
     ASSERT_EQ(ret, pieces[3].lootSeeds[0], UINT64_C(1921444078554437753));
     ASSERT_EQ(ret, markers[1].type, JIGSAW_MOB);
@@ -135,6 +136,7 @@ static int test_outpost_and_excavation(void)
     // This tower's overgrown layer replaces the first chest.
     int64_t seed = INT64_C(2803883233248473555);
     ASSERT_EQ(ret, generate(Outpost, -1, seed, -27724, 19792, &opts), 17);
+    ASSERT_NONZERO(ret, isOutpostOvergrown(markers[0].pos));
     ASSERT_EQ(ret, pieces[1].chestCount, 1);
     ASSERT_EQ(ret, pieces[1].lootSeeds[0], UINT64_C(8804272250348254677));
     StructureSaltConfig salt;

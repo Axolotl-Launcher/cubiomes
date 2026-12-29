@@ -398,6 +398,12 @@ uint64_t getTrailRuinsLootSeed(Pos3 pos)
     return nextLong(&rnd);
 }
 
+int isOutpostOvergrown(Pos3 pos)
+{
+    uint64_t block = jAtPos(0, pos.x, pos.y, pos.z);
+    return nextFloat(&block) <= 0.05f;
+}
+
 // Both capped processors shuffle the entire template with the same
 // positional stream. The rare pass skips the common pass's replacements.
 static void excavation(JigsawOptions *out, const Piece *p, int pieceIndex,
@@ -457,12 +463,9 @@ static void markers(const Layout *g, uint64_t seed, StructureSaltConfig salt)
             if (type <= JIGSAW_DECORATED_POT) {
                 Decoration *stream = streamAt(streams, pos, g->mc, seed, salt);
                 uint64_t loot = absNextLong(&stream->random);
-                if (a->type == JG_TOWER_CHEST) {
-                    // The overgrown layer can overwrite the same chest.
-                    uint64_t block = jAtPos(0, pos.x, pos.y, pos.z);
-                    if (nextFloat(&block) <= 0.05f)
-                        loot = absNextLong(&stream->random);
-                }
+                // The overgrown layer can overwrite the same chest.
+                if (a->type == JG_TOWER_CHEST && isOutpostOvergrown(pos))
+                    loot = absNextLong(&stream->random);
                 if (a->table) {
                     chest = p->chestCount++;
                     p->chestPoses[chest] = (Pos){pos.x, pos.z};

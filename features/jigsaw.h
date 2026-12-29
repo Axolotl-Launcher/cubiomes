@@ -73,6 +73,10 @@ static inline int isJigsawLootSeedEstimated(const Piece *piece, int slot)
 /// loot seeds and do not occupy any of the four Piece chest slots.
 uint64_t getTrailRuinsLootSeed(Pos3 pos);
 
+/// World-space integrity test for the watchtower_overgrown overlay. Apply
+/// to non-air blocks after placing the ordinary outpost watchtower.
+int isOutpostOvergrown(Pos3 pos);
+
 /// Predict a modern Village or Outpost (1.14+), Bastion (1.16.1+),
 /// Ancient_City (1.19+), Trail_Ruins (1.20+) or Trial_Chambers (1.21+).
 /// Coordinates are block positions as returned by

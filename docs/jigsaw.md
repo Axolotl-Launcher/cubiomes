@@ -108,6 +108,8 @@ int main(void)
   One `JIGSAW_MOB` marker identifies each occupied cage. An allay marker
   denotes the cage, regardless of how many allays share that block. The
   watchtower and its overgrown layer yield a single chest with the final seed.
+  To render the overlay, test each candidate block's world position with
+  `isOutpostOvergrown`. Only the selected non-air blocks replace the base.
 - Trail ruins can have more than four brushable blocks per piece. Look for
   `JIGSAW_SUSPICIOUS_GRAVEL` markers, with `chestIndex == -1`. Pass
   `m.lootTable` to `init_loot_table_name` and `getTrailRuinsLootSeed(m.pos)`
