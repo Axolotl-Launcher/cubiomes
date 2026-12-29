@@ -5,6 +5,7 @@
 #include "features/end_city.h"
 #include "features/fortress.h"
 #include "features/jigsaw.h"
+#include "features/mansion.h"
 #include "features/mineshaft.h"
 #include "features/ocean_ruin.h"
 #include "features/stronghold.h"
@@ -451,6 +452,10 @@ int getStructureSaltConfig(int structureType, int mc, int biome, StructureSaltCo
     case Trail_Ruins:
         *ssconf = (StructureSaltConfig){3, 3};
         return mc >= MC_1_20;
+    case Mansion:
+        *ssconf = (StructureSaltConfig){mc < MC_1_16_1 ? 3 : 4,
+                mc < MC_1_19_4 ? 1 : mc < MC_26_3 ? 5 : 23};
+        return mc >= MC_1_13;
     case Village: {
         if (mc < MC_1_14 || !isViableFeatureBiome(mc, Village, biome))
             return 0;
@@ -2376,16 +2381,7 @@ int isViableStructureTerrain(int structType, Generator *g, int x, int z)
     }
     else if (structType == Mansion)
     {
-        int cx = x >> 4, cz = z >> 4;
-        uint64_t rng = chunkGenerateRnd(g->seed, cx, cz);
-        int rot = nextInt(&rng, 4);
-        sx = 5;
-        sz = 5;
-        if (rot == 0) { sx = -5; }
-        if (rot == 1) { sx = -5; sz = -5; }
-        if (rot == 2) { sz = -5; }
-        x = cx * 16 + 7;
-        z = cz * 16 + 7;
+        return isViableMansionTerrain(g, x, z);
     }
     else
     {
@@ -2935,6 +2931,11 @@ int getVariant(StructureVariant *r, int structType, int mc, uint64_t seed,
         }
         return 1;
 
+    case Mansion:
+        if (mc < MC_1_13)
+            next(&rng, 32);
+        r->rotation = nextInt(&rng, 4);
+        return mc >= MC_1_11;
     case Monument:
         r->x = r->z = -29;
         r->sx = r->sz = 58;
@@ -3123,6 +3124,8 @@ int getStructurePieces(Piece *list, int n, int stype, StructureSaltConfig ssconf
     int minBlockZ = posZ & ~15;
     const int legacy = mc <= MC_1_17;
     switch (stype) {
+    case Mansion:
+        return getMansionPieces(list, n, ssconf, mc, seed, posX, posZ, NULL);
     case Village:
     case Ancient_City:
     case Trail_Ruins:

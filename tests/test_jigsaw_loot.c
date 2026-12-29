@@ -35,6 +35,7 @@ static const struct {
     {"chests/village/village_temple", MC_1_14, 4, ITEM_ROTTEN_FLESH, 3},
     {"chests/village/village_toolsmith", MC_1_14, 4, ITEM_IRON_PICKAXE, 1},
     {"chests/village/village_weaponsmith", MC_1_14, 4, ITEM_GOLD_INGOT, 2},
+    {"chests/woodland_mansion", MC_1_13, 7, ITEM_LEAD, 1},
     {"dispensers/trial_chambers/chamber", MC_1_21_1, 1, ITEM_WATER_BUCKET, 1},
     {"dispensers/trial_chambers/corridor", MC_1_21_1, 1, ITEM_ARROW, 5},
     {"dispensers/trial_chambers/water", MC_1_21_1, 1, ITEM_WATER_BUCKET, 1},

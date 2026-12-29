@@ -35,6 +35,8 @@ Below is a list of all the major features in this library:
     outposts (1.14+), bastion remnants (1.16.1+), ancient cities (1.19+),
     trail ruins (1.20+) and trial chambers (1.21+). Includes piece bounds,
     profession buildings, cages, brushable loot, containers, vaults and spawners.
+  - [Woodland mansions](docs/mansion.md) (1.11+), including floor plans,
+    reflected templates, secret rooms, fixed treasure and chest loot.
   - Fortress generation (1.0+).
   - End city generation (1.9+).
   - Ocean ruin generation (1.13+).
@@ -192,7 +194,11 @@ int main()
 
 The generation of structures can usually be regarded as a two-stage process: generation attempts and biome checks. For most structures, Minecraft divides the world into a grid of regions (usually 32x32 chunks) and performs one generation attempt in each. We can use `getStructurePos()` to get the position of such a generation attempt, and then test whether a structure will actually generate there with `isViableStructurePos()`; however, this is more expensive to compute (requiring many microseconds instead of nanoseconds).
 
-Note: some structures (in particular desert pyramids, jungle temples, and woodland mansions) in 1.18 no longer depend solely on the biomes and can also fail to generate based on the surface height near the generation attempt. Currently, cubiomes does not do these block-level world generation checks, and may therefore yield false positive positions. See also [#19](https://github.com/xpple/cubiomes/issues/19).
+In 1.18+, some structures can fail to generate based on surface height near
+the placement attempt. After checking biomes, call `isViableStructureTerrain`
+to test the four rotated foundation corners for woodland mansions. Terrain
+checks for desert pyramids and jungle temples are approximate and can still
+yield false positives. See also [#19](https://github.com/xpple/cubiomes/issues/19).
 
 ```C
 // find a seed with a certain structure at the origin chunk

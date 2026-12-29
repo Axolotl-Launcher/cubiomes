@@ -14,6 +14,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from loot import Loot
+import mansion
 
 ROOT = Path(__file__).resolve().parents[2]
 FAMILIES = ("ancient_city", "bastion", "trial_chambers", "village",
@@ -359,7 +360,7 @@ class Layout:
         print("};", file=f)
 
 
-def generate(read):
+def generate(read, directory):
     layout = Layout()
     tables = Loot()
     early, _, _ = read("1.19.4")  # first non-experimental data-driven pools
@@ -368,6 +369,9 @@ def generate(read):
         pools, templates, loot = read(version)
         layout.add(version, pools, templates, early)
         tables.add(version, loot)
+    mansion_data = io.StringIO()
+    mansion.generate(directory, VERSIONS, tables, server_jar, mansion_data)
+    (ROOT / "features/mansion_data.inc").write_text(mansion_data.getvalue(), newline="\n")
     tables.write(ROOT / "loot")
     with (ROOT / "features/jigsaw_data.inc").open("w", newline="\n") as f:
         layout.write(f)
@@ -378,4 +382,4 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path, help="directory of <version>.jar files")
     args = parser.parse_args()
     cache = {}
-    generate(lambda version: read_jar(args.directory, version, cache))
+    generate(lambda version: read_jar(args.directory, version, cache), args.directory)

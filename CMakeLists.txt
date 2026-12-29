@@ -48,6 +48,7 @@ set(HEADERS
 	features/end_city.h
 	features/fortress.h
 	features/jigsaw.h
+	features/mansion.h
     features/mineshaft.h
     features/ocean_ruin.h
 	features/ore.h
@@ -171,6 +172,8 @@ set(SOURCES
 	features/jigsaw.c
 	features/jigsaw_aquifer.c
 	features/jigsaw_surface.c
+	features/mansion.c
+	features/mansion_grid.c
     features/mineshaft.c
     features/ocean_ruin.c
 	features/ore.c

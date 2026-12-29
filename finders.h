@@ -532,10 +532,8 @@ int isViableFeatureBiome(int mc, int structureType, int biomeID);
 /// Some structures in 1.18 now only spawn if the surface is sufficiently high
 /// at all four bounding box corners. This affects primarily Desert_Pyramids,
 /// Jungle_Temples and Mansions.
-/// Currently cubiomes does not provide overworld surface height and cannot
-/// check it, but we can rule out some unlikely positions based biomes.
-///
-/// This function is meant only for the 1.18 Overworld and is subject to change.
+/// Mansions use the four rotated WORLD_SURFACE_WG heights. Temples use
+/// a climate approximation. Only applies to the 1.18+ Overworld.
 int isViableStructureTerrain(int structType, Generator *g, int blockX, int blockZ);
 
 /// End Cities require a sufficiently high surface in addition to a biome check.
@@ -613,7 +611,7 @@ int getLootTableCountForStructure(int structure, int mc);
 /// returned.
 ///
 /// The buffer must hold at least `n` pieces for Fortress, Stronghold, Mineshaft, Village
-/// (1.14+), Outpost, Bastion, Ancient_City, Trail_Ruins and Trial_Chambers.
+/// (1.14+), Outpost, Mansion, Bastion, Ancient_City, Trail_Ruins and Trial_Chambers.
 /// This limit may stop generation early. Village needs sv->biome. For compatibility,
 /// Bastion and Outpost with n == 1 and non-NULL sv return only the guaranteed
 /// chest piece. See features/jigsaw.h for a truncation indicator, profession
