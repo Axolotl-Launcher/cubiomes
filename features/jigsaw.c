@@ -1,5 +1,5 @@
 #include "jigsaw.h"
-#include "jigsaw_surface.h"
+#include "layout_internal.h"
 
 #include <limits.h>
 #include <stdlib.h>
@@ -20,12 +20,24 @@ typedef struct {
 typedef struct {
     const char *name;
     uint16_t joints, markers;
-    uint8_t jointCount, markerCount, sx, sy, sz, projection, job;
+    uint8_t jointCount, markerCount, sx, sy, sz, projection, job, dig;
 } JgTemplate;
 
 typedef struct {
     uint16_t first, count, fallback, height;
 } JgPool;
+
+typedef struct {
+    uint16_t index;
+    uint8_t x, y, z;
+} JgGravel;
+
+typedef struct {
+    uint16_t first, count, blocks;
+    uint8_t decay, common, rare;
+} JgDig;
+
+enum { JG_TOWER_CHEST = 255 };
 
 #include "jigsaw_data.inc"
 
@@ -42,7 +54,7 @@ typedef struct {
 } Node;
 
 typedef struct {
-    int mc, depth, count, capacity, village, error;
+    int mc, depth, count, capacity, expand, project, error;
     int head[JG_PRIORITY + 1], tail[JG_PRIORITY + 1];
     uint16_t pools[JG_POOL_KEYS];
     uint64_t rnd;
@@ -54,27 +66,9 @@ typedef struct {
     JigsawOptions *options;
 } Layout;
 
-static int minInt(int a, int b) { return a < b ? a : b; }
-static int maxInt(int a, int b) { return a > b ? a : b; }
-
-static Pos3 rotate(int x, int y, int z, int rot)
-{
-    switch (rot) {
-    case 1: return (Pos3){-z, y, x};
-    case 2: return (Pos3){-x, y, -z};
-    case 3: return (Pos3){z, y, -x};
-    default: return (Pos3){x, y, z};
-    }
-}
-
 static int direction(int dir, int rot)
 {
     return dir < DOWN ? (dir + rot) & 3 : dir;
-}
-
-static Pos3 add(Pos3 a, Pos3 b)
-{
-    return (Pos3){a.x + b.x, a.y + b.y, a.z + b.z};
 }
 
 static Pos3 subtract(Pos3 a, Pos3 b)
@@ -212,7 +206,7 @@ static int dequeue(Layout *g)
     return -1;
 }
 
-// Villages reserve headroom for nested elements of short templates.
+// Villages and outposts reserve space for children of short templates.
 static int expansion(const Layout *g, const JgTemplate *tpl)
 {
     if (tpl->sy > 16)
@@ -297,7 +291,7 @@ static int extend(Layout *g, int parent, const JgJoint *joint)
                 }
                 Piece result;
                 initPiece(&result, tpl, origin, rot, p->depth + 1);
-                if (g->village) {
+                if (g->expand) {
                     int extra = expansion(g, tpl);
                     if (extra)
                         result.bb1.y = maxInt(result.bb1.y, result.bb0.y + extra + 1);
@@ -332,15 +326,34 @@ static int startPool(int stype, const StructureVariant *sv, int mc)
     case Bastion: return mc >= MC_1_16_1 ? JG_BASTION : 0;
     case Ancient_City: return mc >= MC_1_19_2 ? JG_CITY : 0;
     case Trial_Chambers: return mc >= MC_1_21_1 ? JG_TRIAL : 0;
+    case Outpost: return mc >= MC_1_14 ? JG_OUTPOST : 0;
+    case Trail_Ruins: return mc >= MC_1_20 ? JG_TRAIL : 0;
     default: return 0;
     }
 }
 
-static void start(Layout *g, int stype, int root, uint64_t seed, int x, int z)
+static const JgTemplate *start(Layout *g, int stype, const StructureVariant *sv,
+        uint64_t seed, int x, int z, Pos3 *center)
 {
+    int root = startPool(stype, sv, g->mc);
+    if (!root || x < -30000000 || x > 30000000 || z < -30000000 || z > 30000000)
+        return NULL;
+    for (size_t i = 0; i < sizeof(jg_versions) / sizeof(*jg_versions); i++) {
+        if (g->mc >= jg_versions[i].mc) {
+            memcpy(g->pools, jg_versions[i].pools, sizeof(g->pools));
+            break;
+        }
+    }
+    g->project = stype == Village || stype == Outpost || stype == Trail_Ruins;
+    g->rnd = chunkGenerateRnd(seed, x >> 4, z >> 4);
+    x &= ~15;
+    z &= ~15;
     int y = 0;
     g->depth = 6;
-    if (stype == Ancient_City) {
+    if (stype == Outpost || stype == Trail_Ruins) {
+        g->depth = 7;
+        y = stype == Trail_Ruins ? -15 : 0;
+    } else if (stype == Ancient_City) {
         y = -27;
         g->depth = 7;
     } else if (stype == Trial_Chambers) {
@@ -377,13 +390,35 @@ static void start(Layout *g, int stype, int root, uint64_t seed, int x, int z)
     initPiece(p, tpl, origin, rot, 0);
     int cx = (p->bb0.x + p->bb1.x) / 2;
     int cz = (p->bb0.z + p->bb1.z) / 2;
-    if (stype == Village) {
-        y = surfaceY(g, cx, cz);
-        p->pos.y += y;
-        p->bb0.y += y;
-        p->bb1.y += y;
+    if (g->project) {
+        if (!g->options || !g->options->height)
+            g->surface = layoutSurface(g->mc, g->options ? g->options->flags : 0, seed);
+        int height = surfaceY(g, cx, cz);
+        if (g->error)
+            return NULL;
+        y += height;
+        p->pos.y += height;
+        p->bb0.y += height;
+        p->bb1.y += height;
     }
-    int radius = g->depth == 6 ? 80 : 116;
+    *center = (Pos3){cx, y, cz};
+    return tpl;
+}
+
+int getJigsawStart(Pos3 *center, int stype, const StructureVariant *sv,
+        int mc, uint64_t seed, int x, int z, JigsawOptions *options)
+{
+    if (!center)
+        return 0;
+    Piece piece;
+    Layout g = {.mc = mc, .pieces = &piece, .options = options};
+    return start(&g, stype, sv, seed, x, z, center) != NULL;
+}
+
+static void beginExpansion(Layout *g, int stype, const JgTemplate *tpl, Pos3 center)
+{
+    int cx = center.x, y = center.y, cz = center.z;
+    int radius = stype == Ancient_City || stype == Trial_Chambers ? 116 : 80;
     int low = stype == Bastion || g->mc < MC_1_18 ? 0 : -64;
     int high = low == 0 ? 255 : 319;
     int padding = stype == Trial_Chambers ? 10 : 0;
@@ -392,25 +427,52 @@ static void start(Layout *g, int stype, int root, uint64_t seed, int x, int z)
     enqueue(g, tpl, 0, 0);
 }
 
-// Each target chunk gets an independent decoration stream. A 233-block
-// diameter intersects at most 16 chunks on each axis, so the low four bits
-// uniquely identify a chunk within a layout.
-typedef struct {
-    RandomSource random;
-    int ready, estimated;
-} Decoration;
-
-static Decoration *streamAt(Decoration streams[16][16], Pos3 pos, int mc,
-                            uint64_t seed, StructureSaltConfig salt)
+uint64_t getTrailRuinsLootSeed(Pos3 pos)
 {
-    Decoration *stream = &streams[(pos.x >> 4) & 15][(pos.z >> 4) & 15];
-    if (!stream->ready) {
-        uint64_t population = getPopulationSeed(mc, seed, pos.x & ~15, pos.z & ~15);
-        stream->random.type = mc < MC_1_18 ? JAVA_RANDOM : XOROSHIRO_J;
-        absSetSeed(&stream->random, population + salt.decoratorIndex + 10000ULL * salt.generationStep);
-        stream->ready = 1;
+    uint64_t rnd = jAtPos(0, pos.x, pos.y, pos.z);
+    return nextLong(&rnd);
+}
+
+int isOutpostOvergrown(Pos3 pos)
+{
+    uint64_t block = jAtPos(0, pos.x, pos.y, pos.z);
+    return nextFloat(&block) <= 0.05f;
+}
+
+// Both capped processors shuffle the entire template with the same
+// positional stream. The rare pass skips the common pass's replacements.
+static void excavation(JigsawOptions *out, const Piece *p, int pieceIndex,
+        const JgDig *dig, uint64_t seed)
+{
+    uint16_t order[JG_DIG_BLOCKS], gravel[JG_DIG_BLOCKS] = {0};
+    for (int i = 0; i < dig->blocks; i++)
+        order[i] = i;
+    for (int i = 0; i < dig->count; i++)
+        gravel[jg_gravel[dig->first + i].index] = i + 1;
+    uint64_t rnd;
+    setSeed(&rnd, seed);
+    rnd = jAtPos(nextLong(&rnd), p->pos.x, p->pos.y, p->pos.z);
+    shuffle(&rnd, order, dig->blocks);
+    int found = 0;
+    for (int i = 0; i < dig->blocks && found < dig->common + dig->rare; i++) {
+        int index = gravel[order[i]];
+        if (!index)
+            continue;
+        const JgGravel *a = &jg_gravel[dig->first + index - 1];
+        Pos3 pos = add(p->pos, rotate(a->x, a->y, a->z, p->rot));
+        if (dig->decay) {
+            // Gravel converted to dirt or coarse dirt cannot be brushed.
+            uint64_t block = jAtPos(0, pos.x, pos.y, pos.z);
+            if (nextFloat(&block) < 0.2f || nextFloat(&block) < 0.1f)
+                continue;
+        }
+        recordMarker(out, (JigsawMarker){
+            .pos = pos, .pieceIndex = pieceIndex, .type = JIGSAW_SUSPICIOUS_GRAVEL,
+            .chestIndex = -1, .lootTable = found < dig->common
+                ? "archaeology/trail_ruins_common" : "archaeology/trail_ruins_rare"
+        });
+        found++;
     }
-    return stream;
 }
 
 static void markers(Layout *g, uint64_t seed, StructureSaltConfig salt)
@@ -420,6 +482,8 @@ static void markers(Layout *g, uint64_t seed, StructureSaltConfig salt)
     for (int i = 0; i < g->count; i++) {
         Piece *p = &g->pieces[i];
         const JgTemplate *tpl = g->nodes[i].tpl;
+        if (out && tpl->dig)
+            excavation(out, p, i, &jg_digs[tpl->dig], seed);
         if (tpl->projection == FEATURE) {
             Decoration *stream = streamAt(streams, p->pos, g->mc, seed, salt);
             if (!out || !out->advanceFeature ||
@@ -430,9 +494,13 @@ static void markers(Layout *g, uint64_t seed, StructureSaltConfig salt)
             const JgMarker *a = &jg_markers[tpl->markers + m];
             Pos3 pos = add(p->pos, rotate(a->x, a->y, a->z, p->rot));
             int chest = -1;
-            if (a->type <= JIGSAW_DECORATED_POT) {
+            int type = a->type == JG_TOWER_CHEST ? JIGSAW_CHEST : a->type;
+            if (type <= JIGSAW_DECORATED_POT) {
                 Decoration *stream = streamAt(streams, pos, g->mc, seed, salt);
                 uint64_t loot = absNextLong(&stream->random);
+                // The overgrown layer can overwrite the same chest.
+                if (a->type == JG_TOWER_CHEST && isOutpostOvergrown(pos))
+                    loot = absNextLong(&stream->random);
                 if (a->table) {
                     if ((size_t)p->chestCount >= sizeof(p->chestPoses) / sizeof(*p->chestPoses)) {
                         g->error = 1;
@@ -445,14 +513,11 @@ static void markers(Layout *g, uint64_t seed, StructureSaltConfig salt)
                     p->lootTables[chest] = a->table;
                 }
             }
-            if (out) {
-                int idx = out->markerCount++;
-                if (out->markers && idx < out->markerCapacity)
-                    out->markers[idx] = (JigsawMarker){
-                        pos, i, a->type, chest, a->table, a->mob,
-                        a->count ? jg_items + a->items : NULL, a->count
-                    };
-            }
+            if (out)
+                recordMarker(out, (JigsawMarker){
+                    pos, i, type, chest, a->table, a->mob,
+                    a->count ? jg_items + a->items : NULL, a->count
+                });
         }
     }
 }
@@ -461,43 +526,24 @@ int getJigsawPieces(Piece *list, int n, int stype, StructureSaltConfig ssconf,
         const StructureVariant *sv, int mc, uint64_t seed, int posX, int posZ,
         JigsawOptions *options)
 {
-    if (options) {
-        options->markerCount = options->truncated = 0;
-        memset(options->professions, 0, sizeof(options->professions));
-    }
-    int root = startPool(stype, sv, mc);
-    if (!root || !list || n <= 0 || (size_t)n > SIZE_MAX / sizeof(Node) ||
-        posX < -30000000 || posX > 30000000 || posZ < -30000000 || posZ > 30000000)
+    resetLayoutOptions(options);
+    if (!list || n <= 0 || (size_t)n > SIZE_MAX / sizeof(Node))
         return -1;
-
     Layout g = {
-        .mc = mc, .capacity = n, .pieces = list, .village = stype == Village,
+        .mc = mc, .capacity = n, .pieces = list,
+        .expand = stype == Village || stype == Outpost,
         .options = options, .roots = -1
     };
+    Pos3 center;
+    const JgTemplate *tpl = start(&g, stype, sv, seed, posX, posZ, &center);
+    if (!tpl)
+        return -1;
     for (int i = 0; i <= JG_PRIORITY; i++)
         g.head[i] = -1;
-    for (size_t i = 0; i < sizeof(jg_versions) / sizeof(*jg_versions); i++) {
-        if (mc >= jg_versions[i].mc) {
-            memcpy(g.pools, jg_versions[i].pools, sizeof(g.pools));
-            break;
-        }
-    }
     g.nodes = malloc((size_t)n * sizeof(Node));
     if (!g.nodes)
         return -1;
-    if (stype == Village && !(options && options->height)) {
-        g.surface = calloc(1, sizeof(JgSurface));
-        if (!g.surface) {
-            free(g.nodes);
-            return -1;
-        }
-        setupTerrainNoise(&g.surface->noise, mc, options ? options->flags : 0);
-        initTerrainNoise(&g.surface->noise, seed, DIM_OVERWORLD);
-    }
-    g.rnd = chunkGenerateRnd(seed, posX >> 4, posZ >> 4);
-    start(&g, stype, root, seed, posX & ~15, posZ & ~15);
-    if (g.error)
-        goto done;
+    beginExpansion(&g, stype, tpl, center);
     for (int i; (i = dequeue(&g)) >= 0;) {
         const JgTemplate *tpl = g.nodes[i].tpl;
         uint16_t order[JG_JOINTS];
@@ -513,7 +559,6 @@ int getJigsawPieces(Piece *list, int n, int stype, StructureSaltConfig ssconf,
 done:
     if (!g.error)
         markers(&g, seed, ssconf);
-    free(g.surface);
     free(g.nodes);
     return g.error ? -1 : g.count;
 }

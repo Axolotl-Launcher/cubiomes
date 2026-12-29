@@ -7,8 +7,10 @@ metadata. Map viewers can supply their own block resources for rendering.
 | Structure | First supported version enum | Results |
 | --- | --- | --- |
 | `Village` | `MC_1_14_4` | Five styles, abandoned villages, streets, buildings, profession counts, 16 chest tables |
+| `Outpost` | `MC_1_14_4` | Tower, chest, tents, cages, logs, targets and occupied cage markers |
 | `Bastion` | `MC_1_16_1` | Housing units, hoglin stables, treasure rooms, bridges, all four chest tables, magma cube spawners |
 | `Ancient_City` | `MC_1_19_2` | Anchored center, walls, paths, buildings, regular and ice box loot, fixed items |
+| `Trail_Ruins` | `MC_1_20_6` | Tower, roads, rooms, decorations and both archaeology tables |
 | `Trial_Chambers` | `MC_1_21_1` | Rooms, corridors, spawners, both vault types, chests, barrels, dispensers and decorated pots |
 
 ## Example
@@ -79,7 +81,7 @@ int main(void)
   layout call accepts any block in the starting chunk. It can also run on
   arbitrary chunks for analysis. Villages require a valid `sv->biome`. Use
   the village style returned by `isViableStructurePos` since the biome at the
-  chunk corner can differ. The other three types accept a null variant.
+  chunk corner can differ. The other types accept a null variant.
 - Zero-initialize `JigsawOptions`. A negative return indicates an error.
   If `truncated` is set, increase the piece capacity and retry. If
   `markerCount` exceeds `markerCapacity`, increase the marker buffer and
@@ -101,20 +103,52 @@ int main(void)
   and `itemCount`. Vault markers expose the reward table name. The actual
   reward depends on gameplay. Spawners expose a mob variant such as
   `bogged` or `baby_zombie`.
-- The ordinary `getStructurePieces` API also generates all four layouts.
-  For bastions, passing a variant preserves the older guaranteed-chest
+- Outposts use invisible base and feature plates to align the tower and
+  surrounding structures. Keep their indices when hiding plates in a viewer.
+  One `JIGSAW_MOB` marker identifies each occupied cage. An allay marker
+  denotes the cage, regardless of how many allays share that block. The
+  watchtower and its overgrown layer yield a single chest with the final seed.
+  To render the overlay, test each candidate block's world position with
+  `isOutpostOvergrown`. Only the selected non-air blocks replace the base.
+- Trail ruins can have more than four brushable blocks per piece. Look for
+  `JIGSAW_SUSPICIOUS_GRAVEL` markers, with `chestIndex == -1`. Pass
+  `m.lootTable` to `init_loot_table_name` and `getTrailRuinsLootSeed(m.pos)`
+  to `set_loot_seed` with `JAVA_RANDOM`. Placement includes the gravel-to-dirt
+  rules and both capped replacement passes. The markers describe the blocks
+  before falling, other world updates or brushing.
+- The ordinary `getStructurePieces` API also generates all six layouts.
+  For bastions and outposts, passing a variant preserves the guaranteed-chest
   result at every buffer size. Pass `NULL` for the variant or call
   `getJigsawPieces` to request the layout, including a one-piece prefix.
   Use `getVillagePieces` for pre-1.14 villages.
+
+## Checking a start
+
+Use `isViableStructurePos` before displaying a trail ruins marker.
+It tests the rotated tower center at `WORLD_SURFACE_WG - 15`. The center can
+land in a different chunk or a cave biome. On Java 26.4, seed 12345, the
+candidate at (608, 32) falls in lush caves at (610, 79, 30) and is rejected.
+The start at (1328, 336) passes. Keep the chunk origin as the marker position.
+
+`getJigsawStart` returns the biome test position without expanding the piece
+graph or computing loot. It accepts the same variant, generator flags and
+optional height callback as the layout API. Its success describes a candidate
+and does not certify biome eligibility.
+
+Projected starts and mansion foundations reuse one terrain sampler per
+thread (about 290 KiB on x86-64). Changing the version, generator flags or
+seed resets the sampler, including cached columns and aquifers. A supplied
+height callback bypasses it.
 
 ## Accuracy and cost
 
 The prediction covers vanilla piece placement and template markers. Terrain
 processors, later block changes, custom data packs, overlapping structures
-and player interactions can change what survives in the world. The village
-sampler models the default world or `LARGE_BIOMES`. To use a cached or custom
-height map, set `height` to return the first free Y for `WORLD_SURFACE_WG`.
-The other three structures do not sample village terrain.
+and player interactions can change what survives in the world. Villages,
+outposts and trail ruins sample the default world or `LARGE_BIOMES`. To use a
+cached or custom height map, set `height` to return the first free Y for
+`WORLD_SURFACE_WG`. Heights also affect positional loot in trail ruins and
+the outpost tower's overgrown layer.
 
 Each chunk has its own decoration stream. When a feature such as a tree or a
 sculk patch precedes a container, the default calculation skips its unknown

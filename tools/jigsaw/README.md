@@ -2,9 +2,10 @@
 
 A normal CMake build uses the checked-in C data. Regeneration requires Python
 3.10 or newer, `nbtlib==2.0.4`, and a local Java Edition server jar for each
-entry in `VERSIONS` in [generate.py](generate.py). Use the file names
-`1.14.4.jar` through `26.4.jar` as listed there. Both bundled server jars
-and extracted inner jars work.
+entry in `VERSIONS` in [generate.py](generate.py) and `EARLY` in
+[mansion.py](mansion.py). Use `1.11.2.jar`, `1.12.2.jar`, `1.13.2.jar`
+and `1.14.4.jar` through `26.4.jar` as listed there. Both bundled server
+jars and extracted inner jars work.
 
 From the repository root, run
 
@@ -20,12 +21,19 @@ ctest --test-dir build --output-on-failure
 
 Keep jars and extracted resources outside the repository. The generator
 records dimensions, oriented connectors, pool weights, marker coordinates,
-fixed stacks and loot parameters. It discards the template block arrays.
+fixed stacks and loot parameters. For trail ruins it retains the processor
+input count and the indices and offsets of gravel candidates. Check the
+gravel tag, decay rules and caps when updating the processor lists. For
+outposts check the overgrown tower integrity and cage entity positions.
+For woodland mansions, check the room pools, template names, positions
+of empty storage chests and fixed items, and the enchantments on axes.
+The generator discards the template block arrays.
 Identical records share storage across versions.
 
 | Generated file | Consumer |
 | --- | --- |
 | `features/jigsaw_data.inc` | Versioned lookup tables in `features/jigsaw.c` |
+| `features/mansion_data.inc` | Bounds, points of interest and fixed loot in `features/mansion.c` |
 | `loot/jigsaw_loot_data.inc` | Pool and entry ranges in `loot/jigsaw_loot.c` |
 | `loot/jigsaw_items.h` | Additional global item IDs and names in `loot/items.h` and `loot/items.c` |
 
@@ -56,6 +64,6 @@ Identical records share storage across versions.
 
 The early releases hardcode pool definitions. Up to 1.19.2, the exporter uses
 the matching 1.19.4 pool definitions and each release's own template records,
-omitting camel pools where absent. The 1.16.1 bastion start selection and
+omitting camel pools and allay cages where absent. The 1.16.1 bastion start selection and
 the old weighted shuffle are handled in the C implementation. Experimental
 1.20.6 trial chambers are outside the version range.

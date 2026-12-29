@@ -43,6 +43,12 @@ static int test_layouts(void)
         int cx, cz, count;
         uint32_t expected;
     } cases[] = {
+        {MC_1_14_4, Outpost, -1, 0, 0, 0, 5, 0x4c9b35feU},
+        {MC_1_18_2, Outpost, -1, INT64_MAX, 13826, 21525, 17, 0x9c329cffU},
+        {MC_1_19_4, Outpost, -1, 1, -10920, 25373, 13, 0xbcf82b04U},
+        {MC_1_20_6, Trail_Ruins, -1, 0, 0, 0, 17, 0x0aff28fdU},
+        {MC_26_4, Outpost, -1, 0, 0, 0, 14, 0x48ab3bc3U},
+        {MC_26_4, Trail_Ruins, -1, 1, -10920, 25373, 21, 0x26943adcU},
         {MC_1_14_4, Village, plains, 12345, 10, 55, 150, 0xa667b5ffU},
         {MC_1_16_1, Bastion, -1, 12345, 12, 20, 48, 0x662462eaU},
         {MC_1_16_5, Bastion, -1, 12345, 12, 20, 171, 0xb40e8b87U},
@@ -81,7 +87,7 @@ static int test_layouts(void)
         if (mc == MC_1_21_11 && type == Village)
             ASSERT_TRUE(ret, sv.abandoned);
         int count = getStructurePieces(pieces, LENGTH(pieces), type, salt,
-                type == Bastion ? NULL : &sv, mc, seed, x, z);
+                type == Bastion || type == Outpost ? NULL : &sv, mc, seed, x, z);
         int before = ret;
         ASSERT_EQ(ret, count, cases[i].count);
         ASSERT_EQ(ret, fingerprint(mc, count), cases[i].expected);
@@ -108,6 +114,79 @@ static int generate(int type, int biome, int64_t seed, int cx, int cz, JigsawOpt
         return -1;
     return getJigsawPieces(pieces, LENGTH(pieces), type, salt, type == Village ? &sv : NULL,
                            MC_26_4, seed, cx * 16, cz * 16, opts);
+}
+
+static int test_outpost_and_excavation(void)
+{
+    int ret = 0;
+    JigsawOptions opts = {.markers = markers, .markerCapacity = LENGTH(markers)};
+    ASSERT_EQ(ret, generate(Outpost, -1, 0, 0, 0, &opts), 14);
+    ASSERT_EQ(ret, opts.markerCount, 3);
+    ASSERT_EQ(ret, markers[0].type, JIGSAW_CHEST);
+    ASSERT_EQ(ret, markers[0].pos.x, -9);
+    ASSERT_EQ(ret, markers[0].pos.y, 76);
+    ASSERT_EQ(ret, markers[0].pos.z, -10);
+    ASSERT_TRUE(ret, !isOutpostOvergrown(markers[0].pos));
+    ASSERT_EQ(ret, pieces[3].chestCount, 1);
+    ASSERT_EQ(ret, pieces[3].lootSeeds[0], UINT64_C(1921444078554437753));
+    ASSERT_EQ(ret, markers[1].type, JIGSAW_MOB);
+    ASSERT_STR_EQ(ret, markers[1].mob, "iron_golem");
+    ASSERT_STR_EQ(ret, markers[2].mob, "allay");
+    ASSERT_EQ(ret, markers[2].pieceIndex, 9);
+
+    // This tower's overgrown layer replaces the first chest.
+    int64_t seed = INT64_C(2803883233248473555);
+    ASSERT_EQ(ret, generate(Outpost, -1, seed, -27724, 19792, &opts), 17);
+    ASSERT_NONZERO(ret, isOutpostOvergrown(markers[0].pos));
+    ASSERT_EQ(ret, pieces[1].chestCount, 1);
+    ASSERT_EQ(ret, pieces[1].lootSeeds[0], UINT64_C(8804272250348254677));
+    StructureSaltConfig salt;
+    StructureVariant sv = {0};
+    ASSERT_NONZERO(ret, getStructureSaltConfig(Outpost, MC_26_4, -1, &salt));
+    ASSERT_EQ(ret, getStructurePieces(pieces, 1, Outpost, salt, &sv, MC_26_4,
+                                      seed, -27724 * 16, 19792 * 16), 1);
+    ASSERT_STR_EQ(ret, pieces[0].name, "pillager_outpost/watchtower");
+    pieces[1].depth = -1;
+    ASSERT_EQ(ret, getStructurePieces(pieces, 512, Outpost, salt, &sv, MC_26_4,
+                                      seed, -27724 * 16, 19792 * 16), 1);
+    ASSERT_EQ(ret, pieces[1].depth, -1);
+    ASSERT_STR_EQ(ret, pieces[0].name, "pillager_outpost/watchtower");
+    ASSERT_EQ(ret, pieces[0].lootSeeds[0], UINT64_C(8804272250348254677));
+    ASSERT_EQ(ret, getJigsawPieces(pieces, 1, Outpost, salt, NULL, MC_1_13, 0, 0, 0, NULL), -1);
+    ASSERT_EQ(ret, getVariant(&sv, Outpost, MC_1_13, 0, 0, 0, -1), 0);
+    ASSERT_NONZERO(ret, getVariant(&sv, Outpost, MC_1_14, 0, 0, 0, -1));
+    ASSERT_EQ(ret, getLootTableCountForStructure(Outpost, MC_1_13), 0);
+    ASSERT_EQ(ret, getLootTableCountForStructure(Outpost, MC_1_14), 1);
+
+    ASSERT_EQ(ret, generate(Trail_Ruins, -1, 0, 0, 0, &opts), 17);
+    ASSERT_EQ(ret, opts.markerCount, 90);
+    int rare = 0;
+    for (int i = 0; i < opts.markerCount; i++) {
+        JigsawMarker m = markers[i];
+        ASSERT_EQ(ret, m.type, JIGSAW_SUSPICIOUS_GRAVEL);
+        ASSERT_EQ(ret, m.chestIndex, -1);
+        ASSERT_EQ(ret, pieces[m.pieceIndex].chestCount, 0);
+        if (!strcmp(m.lootTable, "archaeology/trail_ruins_rare"))
+            rare++;
+        else
+            ASSERT_STR_EQ(ret, m.lootTable, "archaeology/trail_ruins_common");
+        for (int j = 0; j < i; j++)
+            ASSERT_TRUE(ret, m.pos.x != markers[j].pos.x || m.pos.y != markers[j].pos.y ||
+                             m.pos.z != markers[j].pos.z);
+    }
+    ASSERT_EQ(ret, rare, 24);
+    ASSERT_EQ(ret, markers[6].pos.x, -5);
+    ASSERT_EQ(ret, markers[6].pos.y, 49);
+    ASSERT_EQ(ret, markers[6].pos.z, -3);
+    ASSERT_STR_EQ(ret, markers[6].lootTable, "archaeology/trail_ruins_rare");
+    ASSERT_EQ(ret, getTrailRuinsLootSeed(markers[6].pos), (uint64_t)-INT64_C(8847327907545819272));
+    opts.markerCapacity = 1;
+    markers[1].type = -1;
+    ASSERT_EQ(ret, generate(Trail_Ruins, -1, 0, 0, 0, &opts), 17);
+    ASSERT_EQ(ret, opts.markerCount, 90);
+    ASSERT_EQ(ret, markers[1].type, -1);
+    ASSERT_EQ(ret, getJigsawPieces(pieces, 1, Trail_Ruins, salt, NULL, MC_1_19_4, 0, 0, 0, NULL), -1);
+    return ret;
 }
 
 static int test_markers(void)
@@ -213,6 +292,40 @@ static int advance(void *data, const Piece *feature, RandomSource *rnd)
     return 1;
 }
 
+static int test_start_point(void)
+{
+    int ret = 0;
+    Pos3 center;
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.x, 610);
+    ASSERT_EQ(ret, center.y, 79);
+    ASSERT_EQ(ret, center.z, 30);
+    // Repeated queries can share noise, but switching worlds must invalidate it.
+    JigsawOptions large = {.flags = LARGE_BIOMES};
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, &large));
+    ASSERT_EQ(ret, center.y, 48);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 79);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 1, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 48);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Outpost, NULL, MC_1_17, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 63);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 79);
+    int y = 72;
+    JigsawOptions opts = {.height = flat, .data = &y};
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, -6768, -2576, &opts));
+    ASSERT_EQ(ret, center.x, -6765);
+    ASSERT_EQ(ret, center.y, 57);
+    ASSERT_EQ(ret, center.z, -2573);
+    y = INT_MIN;
+    ASSERT_EQ(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, &opts), 0);
+    ASSERT_EQ(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_1_19_4, 0, 0, 0, NULL), 0);
+    ASSERT_EQ(ret, getJigsawStart(NULL, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, NULL), 0);
+    ASSERT_EQ(ret, getJigsawStart(&center, Village, NULL, MC_26_4, 0, 0, 0, NULL), 0);
+    return ret;
+}
+
 static int test_options(void)
 {
     int ret = 0;
@@ -289,6 +402,7 @@ static int test_salts(void)
         {MC_1_19_2, Bastion, -1, 4, 13},
         {MC_1_19_2, Ancient_City, -1, 7, 2},
         {MC_1_19_4, Ancient_City, -1, 7, 0},
+        {MC_1_20, Trail_Ruins, -1, 3, 3},
         {MC_1_21_1, Trial_Chambers, -1, 3, 4},
         {MC_26_2, Bastion, -1, 4, 0},
         {MC_26_2, Village, desert, 4, 21},
@@ -309,7 +423,9 @@ int main(void)
 {
     int ret = test_layouts();
     ret += test_salts();
+    ret += test_outpost_and_excavation();
     ret += test_markers();
+    ret += test_start_point();
     ret += test_options();
     return ret != 0;
 }

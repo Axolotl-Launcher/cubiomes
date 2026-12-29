@@ -3,7 +3,7 @@
 
 #include "../terrainnoise.h"
 
-// Private per-village terrain cache. Adjacent lookups share 4x8x4 cells.
+// Adjacent lookups share 4x8x4 cells.
 typedef struct {
     int x, z, ready;
     double depth, factor, jagged;
@@ -30,6 +30,8 @@ typedef struct {
     int initialized;
 } JgSurface;
 
+// Borrowed until the next request for another world on this thread.
+JgSurface *layoutSurface(int mc, uint32_t flags, uint64_t seed);
 int jigsawFluidCeiling(JgSurface *s, int x, int z);
 int jigsawAquifer(JgSurface *s, int x, int y, int z, double density);
 int jigsawSurfaceY(JgSurface *surface, int x, int z);

@@ -19,7 +19,9 @@ enum JigsawProfession {
 
 enum JigsawMarkerType {
     JIGSAW_CHEST, JIGSAW_BARREL, JIGSAW_DISPENSER, JIGSAW_DECORATED_POT,
-    JIGSAW_VAULT, JIGSAW_OMINOUS_VAULT, JIGSAW_TRIAL_SPAWNER, JIGSAW_SPAWNER
+    JIGSAW_VAULT, JIGSAW_OMINOUS_VAULT, JIGSAW_TRIAL_SPAWNER, JIGSAW_SPAWNER,
+    JIGSAW_SUSPICIOUS_GRAVEL, JIGSAW_MOB, JIGSAW_TRAPPED_CHEST,
+    JIGSAW_DIAMOND_BLOCK, JIGSAW_LAPIS_BLOCK, JIGSAW_TNT
 };
 
 STRUCT(JigsawItem) {
@@ -34,17 +36,17 @@ STRUCT(JigsawMarker) {
     int pieceIndex;
     int type;                   ///< JigsawMarkerType
     int chestIndex;             ///< index into Piece.lootSeeds etc., or -1
-    const char *lootTable;      ///< container or vault reward table, or NULL
-    const char *mob;            ///< spawner variant, e.g. bogged, baby_zombie, or NULL
+    const char *lootTable;      ///< container, brushable or vault reward table, or NULL
+    const char *mob;            ///< spawner variant or caged mob, or NULL
     const JigsawItem *items;    ///< fixed contents, e.g. the city center apple
     int itemCount;
 };
 
 /// Zero-initialize before use. All fields are optional.
 STRUCT(JigsawOptions) {
-    /// Generator flags such as LARGE_BIOMES for the built-in village sampler.
+    /// Generator flags such as LARGE_BIOMES for the built-in surface sampler.
     int flags;
-    /// Optional override for village WORLD_SURFACE_WG (first free Y within
+    /// Optional override for WORLD_SURFACE_WG (first free Y within
     /// the vanilla world height range, including the upper exclusive bound).
     int (*height)(void *data, int x, int z);
     /// Optional simulation of a placed feature, e.g. trees or sculk. Advance
@@ -67,8 +69,23 @@ static inline int isJigsawLootSeedEstimated(const Piece *piece, int slot)
     return (unsigned)slot < 4 && (piece->additionalData & (1 << slot)) != 0;
 }
 
-/// Predict a modern Village (1.14+), Bastion (1.16.1+), Ancient_City (1.19+)
-/// or Trial_Chambers (1.21+). Coordinates are block positions as returned by
+/// For JIGSAW_SUSPICIOUS_GRAVEL only. Brushable blocks get positional
+/// loot seeds and do not occupy any of the four Piece chest slots.
+uint64_t getTrailRuinsLootSeed(Pos3 pos);
+
+/// World-space integrity test for the watchtower_overgrown overlay. Apply
+/// to non-air blocks after placing the ordinary outpost watchtower.
+int isOutpostOvergrown(Pos3 pos);
+
+/// Return the block position used for the jigsaw start biome test without
+/// expanding the layout. X and Z identify a start chunk. Only the height
+/// callback, its data and flags are used. Returns zero for invalid inputs.
+int getJigsawStart(Pos3 *center, int stype, const StructureVariant *sv,
+        int mc, uint64_t seed, int x, int z, JigsawOptions *options);
+
+/// Predict a modern Village or Outpost (1.14+), Bastion (1.16.1+),
+/// Ancient_City (1.19+), Trail_Ruins (1.20+) or Trial_Chambers (1.21+).
+/// Coordinates are block positions as returned by
 /// getStructurePos. As with getStructurePieces, check viability separately.
 /// Village requires sv->biome from getVariant. Other structures allow NULL.
 /// Returns the number written (at most n), or -1 on error. Grow n and retry

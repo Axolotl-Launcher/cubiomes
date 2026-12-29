@@ -80,5 +80,40 @@
     X(ITEM_WATER_BUCKET, "minecraft:water_bucket") \
     X(ITEM_WHEAT_SEEDS, "minecraft:wheat_seeds") \
     X(ITEM_WHITE_WOOL, "minecraft:white_wool") \
-    X(ITEM_YELLOW_DYE, "minecraft:yellow_dye")
+    X(ITEM_YELLOW_DYE, "minecraft:yellow_dye") \
+    X(ITEM_BLUE_DYE, "minecraft:blue_dye") \
+    X(ITEM_BLUE_STAINED_GLASS_PANE, "minecraft:blue_stained_glass_pane") \
+    X(ITEM_BRICK, "minecraft:brick") \
+    X(ITEM_BROWN_CANDLE, "minecraft:brown_candle") \
+    X(ITEM_BURN_POTTERY_SHERD, "minecraft:burn_pottery_sherd") \
+    X(ITEM_CHAINMAIL_CHESTPLATE, "minecraft:chainmail_chestplate") \
+    X(ITEM_CLAY, "minecraft:clay") \
+    X(ITEM_DANGER_POTTERY_SHERD, "minecraft:danger_pottery_sherd") \
+    X(ITEM_FRIEND_POTTERY_SHERD, "minecraft:friend_pottery_sherd") \
+    X(ITEM_GREEN_CANDLE, "minecraft:green_candle") \
+    X(ITEM_HEART_POTTERY_SHERD, "minecraft:heart_pottery_sherd") \
+    X(ITEM_HEARTBREAK_POTTERY_SHERD, "minecraft:heartbreak_pottery_sherd") \
+    X(ITEM_HOST_ARMOR_TRIM_SMITHING_TEMPLATE, "minecraft:host_armor_trim_smithing_template") \
+    X(ITEM_HOWL_POTTERY_SHERD, "minecraft:howl_pottery_sherd") \
+    X(ITEM_LIGHT_BLUE_DYE, "minecraft:light_blue_dye") \
+    X(ITEM_LIGHT_BLUE_STAINED_GLASS_PANE, "minecraft:light_blue_stained_glass_pane") \
+    X(ITEM_MAGENTA_STAINED_GLASS_PANE, "minecraft:magenta_stained_glass_pane") \
+    X(ITEM_MUSIC_DISC_RELIC, "minecraft:music_disc_relic") \
+    X(ITEM_OAK_HANGING_SIGN, "minecraft:oak_hanging_sign") \
+    X(ITEM_ORANGE_DYE, "minecraft:orange_dye") \
+    X(ITEM_PINK_STAINED_GLASS_PANE, "minecraft:pink_stained_glass_pane") \
+    X(ITEM_PURPLE_CANDLE, "minecraft:purple_candle") \
+    X(ITEM_PURPLE_STAINED_GLASS_PANE, "minecraft:purple_stained_glass_pane") \
+    X(ITEM_RAISER_ARMOR_TRIM_SMITHING_TEMPLATE, "minecraft:raiser_armor_trim_smithing_template") \
+    X(ITEM_RED_CANDLE, "minecraft:red_candle") \
+    X(ITEM_RED_STAINED_GLASS_PANE, "minecraft:red_stained_glass_pane") \
+    X(ITEM_RESIN_CLUMP, "minecraft:resin_clump") \
+    X(ITEM_SHAPER_ARMOR_TRIM_SMITHING_TEMPLATE, "minecraft:shaper_armor_trim_smithing_template") \
+    X(ITEM_SHEAF_POTTERY_SHERD, "minecraft:sheaf_pottery_sherd") \
+    X(ITEM_SPRUCE_HANGING_SIGN, "minecraft:spruce_hanging_sign") \
+    X(ITEM_VEX_ARMOR_TRIM_SMITHING_TEMPLATE, "minecraft:vex_armor_trim_smithing_template") \
+    X(ITEM_WAYFINDER_ARMOR_TRIM_SMITHING_TEMPLATE, "minecraft:wayfinder_armor_trim_smithing_template") \
+    X(ITEM_WHITE_DYE, "minecraft:white_dye") \
+    X(ITEM_WOODEN_HOE, "minecraft:wooden_hoe") \
+    X(ITEM_YELLOW_STAINED_GLASS_PANE, "minecraft:yellow_stained_glass_pane")
 #endif

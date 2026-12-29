@@ -5,6 +5,8 @@
 #include "features/end_city.h"
 #include "features/fortress.h"
 #include "features/jigsaw.h"
+#include "features/mansion.h"
+#include "features/monument.h"
 #include "features/mineshaft.h"
 #include "features/ocean_ruin.h"
 #include "features/stronghold.h"
@@ -448,6 +450,20 @@ int getStructureSaltConfig(int structureType, int mc, int biome, StructureSaltCo
     case Trial_Chambers:
         *ssconf = (StructureSaltConfig){3, 4};
         return mc >= MC_1_21_1;
+    case Trail_Ruins:
+        *ssconf = (StructureSaltConfig){3, 3};
+        return mc >= MC_1_20;
+    case Mansion:
+        // Through 1.15 the per-biome surface list puts the monument and
+        // mansion after the shipwreck. Later versions use registry order.
+        *ssconf = (StructureSaltConfig){mc < MC_1_16_1 ? 3 : 4,
+                mc < MC_1_16_1 ? 7 : mc < MC_1_19_4 ? 1 : mc < MC_26_3 ? 5 : 23};
+        return mc >= MC_1_13;
+    case Monument:
+        *ssconf = (StructureSaltConfig){mc < MC_1_16_1 ? 3 : 4,
+                mc < MC_1_16_1 ? 6 : mc < MC_1_19_2 ? 8 :
+                mc < MC_1_19_4 ? 9 : mc < MC_26_3 ? 6 : 24};
+        return mc >= MC_1_13;
     case Village: {
         if (mc < MC_1_14 || !isViableFeatureBiome(mc, Village, biome))
             return 0;
@@ -2070,8 +2086,18 @@ int isViableStructurePos(int structureType, Generator *g, int x, int z, uint32_t
     switch (structureType)
     {
     case Trail_Ruins:
-        if (g->mc <= MC_1_19) goto L_not_viable;
-        goto L_feature;
+    {
+        // The rotated tower can extend into another chunk. Check its actual
+        // center at WORLD_SURFACE_WG - 15, including underground biomes.
+        Pos3 center;
+        JigsawOptions options = {.flags = g->flags};
+        if (!getJigsawStart(&center, Trail_Ruins, NULL, g->mc, g->seed, x, z, &options))
+            goto L_not_viable;
+        id = getBiomeAt(g, 4, center.x >> 2, center.y >> 2, center.z >> 2);
+        if (!isViableFeatureBiome(g->mc, Trail_Ruins, id))
+            goto L_not_viable;
+        goto L_viable;
+    }
     case Ocean_Ruin:
     case Shipwreck:
     case Treasure:
@@ -2373,16 +2399,7 @@ int isViableStructureTerrain(int structType, Generator *g, int x, int z)
     }
     else if (structType == Mansion)
     {
-        int cx = x >> 4, cz = z >> 4;
-        uint64_t rng = chunkGenerateRnd(g->seed, cx, cz);
-        int rot = nextInt(&rng, 4);
-        sx = 5;
-        sz = 5;
-        if (rot == 0) { sx = -5; }
-        if (rot == 1) { sx = -5; sz = -5; }
-        if (rot == 2) { sz = -5; }
-        x = cx * 16 + 7;
-        z = cz * 16 + 7;
+        return isViableMansionTerrain(g, x, z);
     }
     else
     {
@@ -2932,10 +2949,18 @@ int getVariant(StructureVariant *r, int structType, int mc, uint64_t seed,
         }
         return 1;
 
+    case Mansion:
+        if (mc < MC_1_13)
+            next(&rng, 32);
+        r->rotation = nextInt(&rng, 4);
+        return mc >= MC_1_11;
     case Monument:
-        r->x = r->z = -29;
+        r->x = r->z = mc < MC_1_13 ? -21 : -29;
+        r->y = 39;
         r->sx = r->sz = 58;
-        return 1;
+        r->sy = 23;
+        r->rotation = nextInt(&rng, 4);
+        return mc >= MC_1_8;
 
     case Igloo:
         if (mc <= MC_1_12)
@@ -2976,7 +3001,21 @@ int getVariant(StructureVariant *r, int structType, int mc, uint64_t seed,
         r->x = swStartPos.x;
         r->z = swStartPos.z;
         return 1;
+    case Trail_Ruins:
+        if (mc < MC_1_20)
+            return 0;
+        r->rotation = nextInt(&rng, 4);
+        r->start = 1 + nextInt(&rng, 5); // tower_1 through tower_5
+        r->sx = r->sz = r->start <= 2 ? 5 : 7;
+        r->sy = 13;
+        if (r->rotation == 1 || r->rotation == 2)
+            r->x = 1 - r->sx;
+        if (r->rotation == 2 || r->rotation == 3)
+            r->z = 1 - r->sz;
+        return 1;
     case Outpost:
+        if (mc < MC_1_14)
+            return 0;
         r->rotation = nextInt(&rng, 4); // NONE, CLOCKWISE_90, CLOCKWISE_180, COUNTERCLOCKWISE_90
         return 1;
     case Desert_Pyramid:
@@ -3078,8 +3117,8 @@ int getLootTableCountForStructure(int structure, int mc) {
     case Ocean_Ruin: return 2;
     case Shipwreck: return 3;
     case Monument: return 0;
-    case Mansion: return 1;
-    case Outpost: return 1;
+    case Mansion: return mc >= MC_1_11;
+    case Outpost: return mc >= MC_1_14;
     case Ruined_Portal:
     case Ruined_Portal_N: return 1;
     case Ancient_City: return 2;
@@ -3093,7 +3132,7 @@ int getLootTableCountForStructure(int structure, int mc) {
     case End_City: return 1;
     case End_Gateway: return 0;
     case End_Island: return 0;
-    case Trail_Ruins: return 0;
+    case Trail_Ruins: return mc >= MC_1_20 ? 2 : 0;
     case Trial_Chambers: return 13;
     case Abandoned_Camp: return 3;
     case Stronghold: return 3;
@@ -3108,8 +3147,13 @@ int getStructurePieces(Piece *list, int n, int stype, StructureSaltConfig ssconf
     int minBlockZ = posZ & ~15;
     const int legacy = mc <= MC_1_17;
     switch (stype) {
+    case Mansion:
+        return getMansionPieces(list, n, ssconf, mc, seed, posX, posZ, NULL);
+    case Monument:
+        return getMonumentPieces(list, n, ssconf, mc, seed, posX, posZ, NULL);
     case Village:
     case Ancient_City:
+    case Trail_Ruins:
     case Trial_Chambers:
         return getJigsawPieces(list, n, stype, ssconf, sv, mc, seed, posX, posZ, NULL);
     case Desert_Pyramid: {
@@ -3202,26 +3246,20 @@ int getStructurePieces(Piece *list, int n, int stype, StructureSaltConfig ssconf
         return 1;
     }
     case Outpost: {
-        // TODO: simulate all pieces
-        Piece* p = list;
-        p->name = "pillager_outpost/watchtower";
-        p->pos = (Pos3) {minBlockX, 64, minBlockZ};
-        p->chestCount = 1;
-        p->lootTables[0] = "chests/pillager_outpost";
-        int chestPosX, chestPosZ;
-        switch (sv->rotation) {
-        case 0: chestPosX = p->pos.x + 10; chestPosZ = p->pos.z + 10; break; // 0
-        case 1: chestPosX = p->pos.x - 10; chestPosZ = p->pos.z + 10; break; // 90
-        case 2: chestPosX = p->pos.x - 10; chestPosZ = p->pos.z - 10; break; // 180
-        case 3: chestPosX = p->pos.x + 10; chestPosZ = p->pos.z - 10; break; // 270
-        default: UNREACHABLE();
+        if (!sv)
+            return getJigsawPieces(list, n, stype, ssconf, NULL, mc, seed, posX, posZ, NULL);
+        // A variant requests only the tower, one of the four children of the base plate.
+        if (!list)
+            return -1;
+        Piece first[5];
+        int count = getJigsawPieces(first, 5, stype, ssconf, sv, mc, seed, posX, posZ, NULL);
+        for (int i = 0; i < count; i++) {
+            if (first[i].chestCount) {
+                *list = first[i];
+                return 1;
+            }
         }
-        p->chestPoses[0] = (Pos) {chestPosX, chestPosZ};
-        uint64_t populationSeed = getPopulationSeed(mc, seed, chestPosX & ~15, chestPosZ & ~15);
-        RandomSource rnd = {.type = legacy ? JAVA_RANDOM : XOROSHIRO_J};
-        absSetSeed(&rnd, populationSeed + ssconf.decoratorIndex + 10000 * ssconf.generationStep);
-        p->lootSeeds[0] = absNextLong(&rnd);
-        return 1;
+        return count < 0 ? -1 : 0;
     }
     case Ocean_Ruin: return getOceanRuinLoot(list, n, ssconf, sv, mc, seed, posX, posZ);
     case Shipwreck: {
