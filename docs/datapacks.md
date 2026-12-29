@@ -43,6 +43,23 @@ The example prints `demo:frost #76b6cd`. The snippets here show only fields
 consumed by the seed map. Game data files still need to satisfy the game's
 complete codecs.
 
+## Resource selection
+
+Before opening a template, get the directory name from
+`getDataPackTemplateDirectory(mc)`. The snapshot compiler uses the same
+rule. For each element of `overlays.entries` in `pack.mcmeta`, call
+`isDataPackOverlayActive(release, entry)` on the parsed cJSON object.
+A result of 1 selects that layer, 0 skips it and -1 rejects malformed
+bounds. Validate the selected directory as a single path component in
+the host. Overlay order is the declaration order after the base layer.
+
+Pass a Java release code such as `12002` for 1.20.2 or `260400` for
+26.4. This is distinct from the generator enum because 1.20.2 and
+1.20.3 share a generator but use different pack formats. The selector
+handles inclusive ranges and major/minor pairs. A scalar upper bound
+includes every minor version of that major. Releases before 1.20.2
+ignore overlays.
+
 ## Resource snapshot
 
 The caller selects the active data packs and applicable overlays, reads

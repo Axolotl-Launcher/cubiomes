@@ -121,11 +121,11 @@ static int pathPart(const char *start, const char *end, int slash)
 static int resource(Builder *b, const cJSON *entry)
 {
     static const char *dirs[DP_REG_NREGISTRIES] = {
-        "worldgen/biome/", "tags/worldgen/biome/", "worldgen/world_preset/",
-        "dimension/", "worldgen/multi_noise_biome_source_parameter_list/",
-        "worldgen/noise_settings/", "worldgen/density_function/", "worldgen/noise/",
-        "worldgen/structure/", "worldgen/structure_set/", "worldgen/template_pool/",
-        "structure/", "worldgen/"
+        "worldgen/biome", "tags/worldgen/biome", "worldgen/world_preset",
+        "dimension", "worldgen/multi_noise_biome_source_parameter_list",
+        "worldgen/noise_settings", "worldgen/density_function", "worldgen/noise",
+        "worldgen/structure", "worldgen/structure_set", "worldgen/template_pool",
+        NULL, "worldgen"
     };
     const char *path = entry->string;
     if (!path || strncmp(path, "data/", 5)) return 1;
@@ -135,11 +135,12 @@ static int resource(Builder *b, const cJSON *entry)
     int type;
     const char *key = NULL;
     for (type = 0; type < DP_REG_NREGISTRIES; type++) {
-        const char *prefix = dirs[type];
-        if (type == DP_REG_TEMPLATE && b->pack->mc < MC_1_21_1) prefix = "structures/";
+        const char *prefix = type == DP_REG_TEMPLATE
+            ? getDataPackTemplateDirectory(b->pack->mc) : dirs[type];
+        if (!prefix) continue;
         size_t len = strlen(prefix);
-        if (!strncmp(dir, prefix, len)) {
-            key = dir + len;
+        if (!strncmp(dir, prefix, len) && dir[len] == '/') {
+            key = dir + len + 1;
             break;
         }
     }
