@@ -56,7 +56,8 @@ the host. Overlay order is the declaration order after the base layer.
 Pass a Java release code such as `12002` for 1.20.2 or `260400` for
 26.4. This is distinct from the generator enum because 1.20.2 and
 1.20.3 share a generator but use different pack formats. The selector
-handles inclusive ranges and major/minor pairs. A scalar upper bound
+handles inclusive ranges and major/minor pairs. A one-element array
+has the same meaning as a scalar. For an upper bound either form
 includes every minor version of that major. Releases before 1.20.2
 ignore overlays.
 

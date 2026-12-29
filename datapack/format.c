@@ -34,13 +34,12 @@ static Format dataFormat(int release)
 
 static int bound(const cJSON *v, int upper, Format *out)
 {
-    if (dpInt(v, 0, INT_MAX, &out->major)) {
-        out->minor = upper ? INT_MAX : 0;
-        return 1;
-    }
-    return cJSON_IsArray(v) && cJSON_GetArraySize(v) == 2 &&
-        dpInt(v->child, 0, INT_MAX, &out->major) &&
-        dpInt(v->child->next, 0, INT_MAX, &out->minor);
+    out->minor = upper ? INT_MAX : 0;
+    if (!cJSON_IsArray(v)) return dpInt(v, 0, INT_MAX, &out->major);
+    const cJSON *major = v->child;
+    if (!dpInt(major, 0, INT_MAX, &out->major)) return 0;
+    const cJSON *minor = major->next;
+    return !minor || (!minor->next && dpInt(minor, 0, INT_MAX, &out->minor));
 }
 
 // pack.mcmeta before 1.21.9 stores a number, a pair of bounds or an
