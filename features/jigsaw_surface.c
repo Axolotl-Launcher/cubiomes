@@ -1,6 +1,21 @@
 #include "jigsaw_surface.h"
 
 #include <math.h>
+#include <string.h>
+
+// Keep the sampler private to the calling thread. Generator stays ABI-compatible
+// and the noise objects, which contain internal pointers, never move.
+JgSurface *layoutSurface(int mc, uint32_t flags, uint64_t seed)
+{
+    static _Thread_local JgSurface surface;
+    const Generator *g = &surface.noise.g;
+    if (g->mc != mc || g->flags != flags || g->seed != seed) {
+        memset(&surface, 0, sizeof(surface));
+        setupTerrainNoise(&surface.noise, mc, flags);
+        initTerrainNoise(&surface.noise, seed, DIM_OVERWORLD);
+    }
+    return &surface;
+}
 
 // The general terrain sampler combines the cave density and the noodle
 // channels at cell corners. For WORLD_SURFACE_WG the individual channels

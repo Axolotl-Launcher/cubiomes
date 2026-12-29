@@ -87,7 +87,7 @@ static int test_layouts(void)
         if (mc == MC_1_21_11 && type == Village)
             ASSERT_TRUE(ret, sv.abandoned);
         int count = getStructurePieces(pieces, LENGTH(pieces), type, salt,
-                type == Bastion ? NULL : &sv, mc, seed, x, z);
+                type == Bastion || type == Outpost ? NULL : &sv, mc, seed, x, z);
         int before = ret;
         ASSERT_EQ(ret, count, cases[i].count);
         ASSERT_EQ(ret, fingerprint(mc, count), cases[i].expected);
@@ -145,6 +145,11 @@ static int test_outpost_and_excavation(void)
     ASSERT_NONZERO(ret, getStructureSaltConfig(Outpost, MC_26_4, -1, &salt));
     ASSERT_EQ(ret, getStructurePieces(pieces, 1, Outpost, salt, &sv, MC_26_4,
                                       seed, -27724 * 16, 19792 * 16), 1);
+    ASSERT_STR_EQ(ret, pieces[0].name, "pillager_outpost/watchtower");
+    pieces[1].depth = -1;
+    ASSERT_EQ(ret, getStructurePieces(pieces, 512, Outpost, salt, &sv, MC_26_4,
+                                      seed, -27724 * 16, 19792 * 16), 1);
+    ASSERT_EQ(ret, pieces[1].depth, -1);
     ASSERT_STR_EQ(ret, pieces[0].name, "pillager_outpost/watchtower");
     ASSERT_EQ(ret, pieces[0].lootSeeds[0], UINT64_C(8804272250348254677));
     ASSERT_EQ(ret, getJigsawPieces(pieces, 1, Outpost, salt, NULL, MC_1_13, 0, 0, 0, NULL), -1);
@@ -295,6 +300,18 @@ static int test_start_point(void)
     ASSERT_EQ(ret, center.x, 610);
     ASSERT_EQ(ret, center.y, 79);
     ASSERT_EQ(ret, center.z, 30);
+    // Repeated queries can share noise, but switching worlds must invalidate it.
+    JigsawOptions large = {.flags = LARGE_BIOMES};
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, &large));
+    ASSERT_EQ(ret, center.y, 48);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 79);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 1, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 48);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Outpost, NULL, MC_1_17, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 63);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 79);
     int y = 72;
     JigsawOptions opts = {.height = flat, .data = &y};
     ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, -6768, -2576, &opts));

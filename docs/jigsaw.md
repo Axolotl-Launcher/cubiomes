@@ -117,10 +117,9 @@ int main(void)
   rules and both capped replacement passes. The markers describe the blocks
   before falling, other world updates or brushing.
 - The ordinary `getStructurePieces` API also generates all six layouts.
-  For bastions, passing a variant preserves the older guaranteed-chest
+  For bastions and outposts, passing a variant preserves the guaranteed-chest
   result at every buffer size. Pass `NULL` for the variant or call
   `getJigsawPieces` to request the layout, including a one-piece prefix.
-  Outposts retain the tower chest when queried with a variant and one slot.
   Use `getVillagePieces` for pre-1.14 villages.
 
 ## Checking a start
@@ -135,6 +134,11 @@ The start at (1328, 336) passes. Keep the chunk origin as the marker position.
 graph or computing loot. It accepts the same variant, generator flags and
 optional height callback as the layout API. Its success describes a candidate
 and does not certify biome eligibility.
+
+Projected starts and mansion foundations reuse one terrain sampler per
+thread (about 290 KiB on x86-64). Changing the version, generator flags or
+seed resets the sampler, including cached columns and aquifers. A supplied
+height callback bypasses it.
 
 ## Accuracy and cost
 

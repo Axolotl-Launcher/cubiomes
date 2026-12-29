@@ -391,11 +391,8 @@ static const JgTemplate *start(Layout *g, int stype, const StructureVariant *sv,
     int cx = (p->bb0.x + p->bb1.x) / 2;
     int cz = (p->bb0.z + p->bb1.z) / 2;
     if (g->project) {
-        if (!g->options || !g->options->height) {
-            g->surface = newLayoutSurface(g->mc, g->options ? g->options->flags : 0, seed);
-            if (!g->surface)
-                return NULL;
-        }
+        if (!g->options || !g->options->height)
+            g->surface = layoutSurface(g->mc, g->options ? g->options->flags : 0, seed);
         int height = surfaceY(g, cx, cz);
         if (g->error)
             return NULL;
@@ -415,9 +412,7 @@ int getJigsawStart(Pos3 *center, int stype, const StructureVariant *sv,
         return 0;
     Piece piece;
     Layout g = {.mc = mc, .pieces = &piece, .options = options};
-    const JgTemplate *tpl = start(&g, stype, sv, seed, x, z, center);
-    free(g.surface);
-    return tpl != NULL;
+    return start(&g, stype, sv, seed, x, z, center) != NULL;
 }
 
 static void beginExpansion(Layout *g, int stype, const JgTemplate *tpl, Pos3 center)
@@ -541,17 +536,13 @@ int getJigsawPieces(Piece *list, int n, int stype, StructureSaltConfig ssconf,
     };
     Pos3 center;
     const JgTemplate *tpl = start(&g, stype, sv, seed, posX, posZ, &center);
-    if (!tpl) {
-        free(g.surface);
+    if (!tpl)
         return -1;
-    }
     for (int i = 0; i <= JG_PRIORITY; i++)
         g.head[i] = -1;
     g.nodes = malloc((size_t)n * sizeof(Node));
-    if (!g.nodes) {
-        free(g.surface);
+    if (!g.nodes)
         return -1;
-    }
     beginExpansion(&g, stype, tpl, center);
     for (int i; (i = dequeue(&g)) >= 0;) {
         const JgTemplate *tpl = g.nodes[i].tpl;
@@ -568,7 +559,6 @@ int getJigsawPieces(Piece *list, int n, int stype, StructureSaltConfig ssconf,
 done:
     if (!g.error)
         markers(&g, seed, ssconf);
-    free(g.surface);
     free(g.nodes);
     return g.error ? -1 : g.count;
 }

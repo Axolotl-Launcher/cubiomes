@@ -3246,10 +3246,9 @@ int getStructurePieces(Piece *list, int n, int stype, StructureSaltConfig ssconf
         return 1;
     }
     case Outpost: {
-        if (n != 1 || !sv)
-            return getJigsawPieces(list, n, stype, ssconf, sv, mc, seed, posX, posZ, NULL);
-        // Preserve one-slot callers expecting the tower and its loot. The
-        // tower is one of the four children of the base plate.
+        if (!sv)
+            return getJigsawPieces(list, n, stype, ssconf, NULL, mc, seed, posX, posZ, NULL);
+        // A variant requests only the tower, one of the four children of the base plate.
         if (!list)
             return -1;
         Piece first[5];
