@@ -1,0 +1,254 @@
+#include "testing.h"
+#include "../datapack.h"
+#include "../finders.h"
+#include "../features/jigsaw.h"
+#include <stdlib.h>
+
+#define PRESET "\"data/minecraft/worldgen/world_preset/normal.json\":{\"dimensions\":{" \
+    "\"minecraft:overworld\":{\"generator\":{\"type\":\"minecraft:noise\",\"biome_source\":"
+#define FIXED PRESET "{\"type\":\"minecraft:fixed\",\"biome\":\"test:steppe\"}}}}}"
+#define BIOME "\"data/test/worldgen/biome/steppe.json\":{\"effects\":{\"grass_color\":\"#76b6cd\"}}"
+#define POINT(NAME,T,H,C,E,D,W) "{\"biome\":\"" NAME "\",\"parameters\":{" \
+    "\"temperature\":" #T ",\"humidity\":" #H ",\"continentalness\":" #C \
+    ",\"erosion\":" #E ",\"depth\":" #D ",\"weirdness\":" #W ",\"offset\":0}}"
+#define SOURCE PRESET "{\"type\":\"minecraft:multi_noise\",\"biomes\":[" \
+    POINT("test:steppe",-0.35,-0.15,0.05,-0.1,0,0.22) "," \
+    POINT("test:sun_hills",0.35,0.15,0.05,-0.1,0,0.22) "," \
+    POINT("minecraft:plains",0,0,-0.35,0.1,0.15,-0.1) "]}}}}}"
+#define STRUCTURE "\"data/test/worldgen/structure/cold_ruins.json\":{\"type\":\"minecraft:jigsaw\"," \
+    "\"start_pool\":\"minecraft:trail_ruins/tower\",\"start_height\":{\"absolute\":-15}," \
+    "\"project_start_to_heightmap\":\"WORLD_SURFACE_WG\",\"biomes\":\"test:steppe\"}"
+#define SET "\"data/test/worldgen/structure_set/cold_ruins.json\":{\"placement\":{" \
+    "\"type\":\"minecraft:random_spread\",\"salt\":83469867,\"spacing\":28,\"separation\":8}," \
+    "\"structures\":[{\"structure\":\"test:cold_ruins\",\"weight\":1}]}"
+#define PROBE BIOME "," SOURCE ",\"data/test/worldgen/biome/sun_hills.json\":{}," STRUCTURE "," SET
+#define ROUTER "\"data/minecraft/worldgen/noise_settings/overworld.json\":{\"noise_router\":"
+#define PACK(ITEMS) "{\"packs\":[{" ITEMS "}]}"
+#define TAG "\"data/test/tags/worldgen/biome/frost.json\":"
+#define COLD "\"data/test/worldgen/structure/cold_ruins.json\":"
+
+static DataPack *load(const char *json)
+{
+    char error[320];
+    DataPack *dp = loadDataPack(MC_26_4, 0, json, error, sizeof(error));
+    if (!dp) fprintf(stderr, "Unexpected load failure: %s\n", error);
+    return dp;
+}
+
+static int biomeId(const DataPack *dp, const char *name)
+{
+    for (int i = 0; i < 256; i++) {
+        const char *id = getDataPackBiomeName(dp, i, NULL);
+        if (id && strcmp(id, name) == 0) return i;
+    }
+    return none;
+}
+
+// Two weighted template widths reproduce the five vanilla tower choices.
+#define TOWERS "\"data/minecraft/worldgen/template_pool/trail_ruins/tower.json\":{\"elements\":[" \
+    "{\"weight\":2,\"element\":{\"element_type\":\"single_pool_element\",\"location\":\"test:a\"}}," \
+    "{\"weight\":3,\"element\":{\"element_type\":\"single_pool_element\",\"location\":\"test:b\"}}]}," \
+    "\"data/test/structure/a.nbt\":[5,13,5],\"data/test/structure/b.nbt\":[7,13,7]"
+
+static int test_probe(int warm, int custom)
+{
+    const char *json = warm ? PACK(PROBE "," ROUTER "{\"temperature\":0.8}}") :
+        custom ? PACK(PROBE "," TOWERS) : PACK(PROBE);
+    DataPack *dp = load(json);
+    if (!dp) return 1;
+    int ret = 0;
+    ASSERT_EQ(ret, getDataPackWarnings(dp), 0u);
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 0, 0, 0), none);
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 12345));
+    ASSERT_TRUE(ret, hasDataPackBiomeSource(dp, DIM_OVERWORLD));
+    ASSERT_EQ(ret, hasDataPackBiomeSource(dp, DIM_NETHER), 0);
+    int frost = biomeId(dp, "test:steppe"), sun = biomeId(dp, "test:sun_hills");
+    if (frost == none || sun == none) { freeDataPack(dp); return 1; }
+    uint32_t color;
+    getDataPackBiomeName(dp, frost, &color);
+    ASSERT_EQ(ret, color, 0x76b6cdu);
+    ASSERT_EQ(ret, getDataPackBiomeDims(dp, frost), 2u);
+    ASSERT_EQ(ret, isDataPackStructureEstimated(dp, 0), 0);
+    int counts[256] = {0};
+    for (int z = -32; z < 32; z++) {
+        for (int x = -32; x < 32; x++) {
+            for (int y = -4; y <= 16; y += 20) {
+                int id = getDataPackBiomeAt(dp, 4, 32*x, y, 32*z);
+                if ((unsigned)id < 256) counts[id]++;
+            }
+        }
+    }
+    ASSERT_EQ(ret, counts[frost], warm ? 0 : 3025);
+    ASSERT_EQ(ret, counts[sun], warm ? 7237 : 2168);
+    ASSERT_EQ(ret, counts[plains], warm ? 955 : 2999);
+    ASSERT_EQ(ret, getDataPackStructureCount(dp), 1);
+    ASSERT_EQ(ret, getDataPackStructureDims(dp, 0), 2u);
+    ASSERT_TRUE(ret, !strcmp(getDataPackStructureName(dp, 0), "test:cold_ruins"));
+    DataPackStart starts[256];
+    int n = getDataPackStarts(dp, -3584, -3584, 3583, 3583, -1, starts, 256);
+    ASSERT_EQ(ret, n, warm ? 0 : 115);
+    int near = 0;
+    for (int i = 0; i < n && i < 256; i++) {
+        int x = starts[i].x, z = starts[i].z;
+        Pos3 pos;
+        ASSERT_TRUE(ret, getJigsawStart(&pos, Trail_Ruins, NULL, MC_26_4, 12345, x, z, NULL));
+        int id = getDataPackBiomeAt(dp, 4, pos.x>>2, pos.y>>2, pos.z>>2);
+        ASSERT_EQ(ret, id, frost);
+        near += (x == -224 && z == 528) || (x == 256 && z == 608);
+    }
+    ASSERT_EQ(ret, near, warm ? 0 : 2);
+    ASSERT_EQ(ret, getDataPackStarts(dp, -224, 528, -224, 528, 0, NULL, 0), !warm);
+    ASSERT_EQ(ret, getDataPackStarts(dp, 0, 0, 1, 1, 1, NULL, 0), -1);
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_NETHER, 12345));
+    ASSERT_EQ(ret, getDataPackStarts(dp, -3584, -3584, 3583, 3583, -1, NULL, 0), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_ordered_tags(void)
+{
+    const char *json = PACK(BIOME "," FIXED "," SET ","
+        COLD "{\"type\":\"minecraft:jigsaw\",\"start_pool\":\"test:root\","
+        "\"start_height\":{\"absolute\":-15},\"biomes\":\"#test:allowed\"},"
+        "\"data/test/worldgen/template_pool/root.json\":{\"elements\":[{\"weight\":1,\"element\":{"
+        "\"element_type\":\"minecraft:single_pool_element\",\"location\":\"test:house\"}}]},"
+        "\"data/test/structure/house.nbt\":[9,8,7],"
+        "\"data/test/tags/worldgen/biome/allowed.json\":{\"values\":[\"#test:frost\"]},"
+        TAG "{\"values\":[\"minecraft:plains\"]}},{"
+        TAG "{\"values\":[\"test:steppe\",{\"id\":\"#test:optional\",\"required\":false}]},"
+        "\"data/test/worldgen/biome/steppe.json\":{\"effects\":{\"grass_color\":42}}");
+    DataPack *dp = load(json);
+    if (!dp) return 1;
+    int ret = 0;
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 12345));
+    uint32_t rgb = 0;
+    int id = getDataPackBiomeAt(dp, 1, -35, 63, 99);
+    ASSERT_TRUE(ret, getDataPackBiomeName(dp, id, &rgb) != NULL);
+    ASSERT_EQ(ret, rgb, 42u);
+    ASSERT_EQ(ret, getDataPackWarnings(dp), 0u);
+    ASSERT_EQ(ret, getDataPackStarts(dp, -3584, -3584, 3583, 3583, -1, NULL, 0), 256);
+    ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Trail_Ruins, 1328, 336), 0);
+    freeDataPack(dp);
+
+    dp = load(PACK(BIOME "," FIXED "," SET "," STRUCTURE ","
+        TAG "{\"values\":[\"test:steppe\"]}},{" TAG "{\"replace\":true,\"values\":[\"plains\"]},"
+        COLD "{\"type\":\"jigsaw\",\"start_pool\":\"trail_ruins/tower\","
+        "\"start_height\":{\"absolute\":10},\"biomes\":\"#test:frost\"}"));
+    if (!dp) return 1;
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 12345));
+    ASSERT_EQ(ret, getDataPackStarts(dp, -3584, -3584, 3583, 3583, -1, NULL, 0), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_vanilla(void)
+{
+    int ret = 0;
+    // A data-defined vanilla temperature must use the same resource salt,
+    // octave sequence and shifted coordinates as cubiomes itself.
+    const char *overrides = PACK("\"data/minecraft/worldgen/noise/temperature.json\":"
+        "{\"firstOctave\":-10,\"amplitudes\":[1.5,0,1,0,0,0]}");
+    DataPack *dp = load(overrides);
+    if (!dp) return 1;
+    for (int seed = -1; seed <= 1; seed++) {
+        Generator g;
+        setupGenerator(&g, MC_26_4, 0);
+        applySeed(&g, DIM_OVERWORLD, seed);
+        ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, seed));
+        int mismatch = 0;
+        for (int i = -100; i < 100; i++) {
+            int x = i*37, y = (i%30)+16, z = -i*51;
+            mismatch += getDataPackBiomeAt(dp, 4, x, y, z) != getBiomeAt(&g, 4, x, y, z);
+            mismatch += getDataPackBiomeAt(dp, 1, x, y, z) != getBiomeAt(&g, 1, x, y, z);
+        }
+        ASSERT_EQ(ret, mismatch, 0);
+    }
+    freeDataPack(dp);
+    dp = load(PACK(""));
+    if (!dp) return 1;
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 12345));
+    ASSERT_TRUE(ret, isViableDataPackStructurePos(dp, Trail_Ruins, 1328, 336));
+    ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Trail_Ruins, 608, 32), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_edges(void)
+{
+    // At t=0 the first upper bound is exclusive in 26.4. Earlier versions
+    // tie on these two ranges, where this profile prefers the first entry.
+    const char *json = PACK(BIOME "," PRESET
+        "{\"type\":\"multi_noise\",\"biomes\":["
+        "{\"biome\":\"test:steppe\",\"parameters\":{\"temperature\":[-1,0],"
+        "\"humidity\":0,\"continentalness\":0,\"erosion\":0,\"depth\":0,\"weirdness\":0,\"offset\":0}},"
+        "{\"biome\":\"plains\",\"parameters\":{\"temperature\":[0,1],"
+        "\"humidity\":0,\"continentalness\":0,\"erosion\":0,\"depth\":0,\"weirdness\":0,\"offset\":0}}"
+        "]}}}}}," ROUTER "{\"temperature\":\"test:curve\"}},"
+        "\"data/test/worldgen/density_function/curve.json\":{\"type\":\"spline\",\"spline\":{"
+        "\"coordinate\":{\"type\":\"y_clamped_gradient\",\"from_y\":0,\"to_y\":128,"
+        "\"from_value\":-1,\"to_value\":1},\"points\":["
+        "{\"location\":-1,\"value\":-1,\"derivative\":1},"
+        "{\"location\":0,\"value\":-0.5,\"derivative\":1},"
+        "{\"location\":0,\"value\":0,\"derivative\":1},"
+        "{\"location\":1,\"value\":1,\"derivative\":1}]}}");
+    int ret = 0;
+    for (int mc = MC_26_3; mc <= MC_26_4; mc++) {
+        char error[320];
+        DataPack *dp = loadDataPack(mc, 0, json, error, sizeof(error));
+        if (!dp) { fprintf(stderr, "%s\n", error); return 1; }
+        int id = biomeId(dp, "test:steppe");
+        ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 42));
+        ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 0, 0, 0), id);
+        ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 0, 16, 0), mc == MC_26_4 ? plains : id);
+        ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 0, 32, 0), plains);
+        freeDataPack(dp);
+    }
+    return ret;
+}
+
+static int test_preset(void)
+{
+    const char *json = "{\"preset\":\"p:test\",\"packs\":[{" BIOME ","
+        "\"data/p/worldgen/world_preset/test.json\":{\"dimensions\":{\"overworld\":{"
+        "\"generator\":{\"type\":\"noise\",\"biome_source\":{\"type\":\"fixed\","
+        "\"biome\":\"test:steppe\"}}}}},"
+        "\"data/minecraft/dimension/overworld.json\":{\"generator\":{\"type\":\"noise\","
+        "\"biome_source\":{\"type\":\"fixed\",\"biome\":\"desert\"}}}}],"
+        "\"dimensions\":{\"minecraft:overworld\":{\"generator\":{\"type\":\"noise\","
+        "\"biome_source\":{\"type\":\"fixed\",\"biome\":\"plains\"}}}}}";
+    DataPack *dp = load(json);
+    if (!dp) return 1;
+    int ret = 0;
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 0));
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 1, -1, 64, 1), plains);
+    ASSERT_TRUE(ret, getDataPackWarnings(dp) & DP_INACTIVE);
+    freeDataPack(dp);
+    return ret;
+}
+
+static int invalid(const char *json, const char *part)
+{
+    char error[320];
+    DataPack *dp = loadDataPack(MC_26_4, 0, json, error, sizeof(error));
+    if (!dp && strstr(error, part)) return 0;
+    fprintf(stderr, "Expected rejection containing %s, got %s\n", part, error);
+    freeDataPack(dp);
+    return 1;
+}
+
+int main(void)
+{
+    int ret = test_probe(0,0) + test_probe(1,0) + test_probe(0,1) + test_ordered_tags() + test_vanilla();
+    ret += test_edges() + test_preset();
+    ret += invalid("{}", "array");
+    ret += invalid("{\"packs\":[]} trailing", "JSON");
+    ret += invalid(PACK(FIXED), "Unknown fixed biome");
+    ret += invalid(PACK(SET), "Unknown structure");
+    ret += invalid(PACK("\"data/test/worldgen/biome/../steppe.json\":{}"), "path");
+    ret += invalid(PACK(ROUTER "{\"temperature\":\"test:loop\"}},"
+        "\"data/test/worldgen/density_function/loop.json\":\"test:loop\""), "Circular");
+    ret += invalid(PACK(ROUTER "{\"temperature\":{\"type\":\"mod:climate\"}}}"), "Unsupported");
+    ret += invalid(PACK(SET "," TAG "{\"values\":[\"#test:frost\"]},"
+        COLD "{\"type\":\"jigsaw\",\"biomes\":\"#test:frost\"}"), "Circular");
+    return ret != 0;
+}

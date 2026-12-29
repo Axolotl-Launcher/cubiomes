@@ -1,0 +1,140 @@
+#include "testing.h"
+#include "../datapack.h"
+#include "../finders.h"
+
+#define FIXED "\"data/minecraft/dimension/overworld.json\":{\"generator\":{" \
+    "\"type\":\"noise\",\"biome_source\":{\"type\":\"fixed\",\"biome\":\"plains\"}}}"
+#define ENTRY(ID,BIOME) "\"data/p/worldgen/structure/" ID ".json\":{\"type\":\"jigsaw\"," \
+    "\"biomes\":\"" BIOME "\",\"start_pool\":\"p:root\",\"start_height\":{\"absolute\":20}}"
+#define POOL "\"data/p/worldgen/template_pool/root.json\":{\"elements\":[{\"weight\":1," \
+    "\"element\":{\"element_type\":\"single_pool_element\",\"location\":\"p:house\"}}]}," \
+    "\"data/p/structure/house.nbt\":[5,4,9]"
+#define SPREAD "\"type\":\"random_spread\",\"salt\":934,\"spacing\":8,\"separation\":4," \
+    "\"spread_type\":\"triangular\""
+#define CHOICES "\"structures\":[{\"structure\":\"p:one\",\"weight\":1}," \
+    "{\"structure\":\"p:two\",\"weight\":2}]"
+#define SELECT(ID,P) "\"data/p/worldgen/structure_set/" ID ".json\":{\"placement\":{" P "}," CHOICES "}"
+#define TESTPACK(BIOME,SET) "{\"packs\":[{" FIXED "," ENTRY("one","plains") "," \
+    ENTRY("two",BIOME) "," POOL "," SET "}]}"
+#define EXCLUDE(ID) ",\"exclusion_zone\":{\"other_set\":\"p:" ID "\",\"chunk_count\":1}"
+
+static DataPack *profile(const char *json, int expected)
+{
+    char error[320];
+    DataPack *dp = loadDataPack(MC_26_4, 0, json, error, sizeof(error));
+    if (!dp && expected) fprintf(stderr, "Unexpected load failure: %s\n", error);
+    if (dp) applyDataPackSeed(dp, DIM_OVERWORLD, 12345);
+    return dp;
+}
+
+static int test_weighted(int reduce, int fallback)
+{
+    const char *both = TESTPACK("plains", SELECT("set", SPREAD));
+    const char *half = TESTPACK("plains", SELECT("set", SPREAD ",\"frequency\":0.5"));
+    const char *retry = TESTPACK("desert", SELECT("set", SPREAD));
+    DataPack *dp = profile(reduce ? half : fallback ? retry : both, 1);
+    if (!dp) return 1;
+    int ret = 0;
+    // Independent java.util.Random reference. The offset draw bound is a
+    // power of two, where a modulo shortcut changes most chunk positions.
+    static const int expected[][4] = {
+        {-240,-256,1,1},{-96,-224,1,0},{0,-224,1,0},{144,-224,1,1},
+        {-208,-80,0,0},{-112,-128,1,0},{32,-96,1,0},{144,-112,1,0},
+        {-240,32,1,1},{-128,16,0,0},{0,16,1,1},{144,16,1,1},
+        {-208,128,0,0},{-128,160,0,1},{16,160,0,1},{144,160,1,1},
+    };
+    DataPackStart starts[16];
+    int n = getDataPackStarts(dp, -256, -256, 255, 255, -1, starts, 16);
+    int count = 0, first = 0;
+    for (int i = 0; i < 16; i++) {
+        if (reduce && !expected[i][3]) continue;
+        int index = fallback ? 0 : expected[i][2];
+        if (count < n) {
+            ASSERT_EQ(ret, starts[count].x, expected[i][0]);
+            ASSERT_EQ(ret, starts[count].z, expected[i][1]);
+            ASSERT_EQ(ret, starts[count].structure, index);
+        }
+        first += !index;
+        count++;
+    }
+    ASSERT_EQ(ret, n, count);
+    // Filtering must happen after the weighted draw and biome retries.
+    ASSERT_EQ(ret, getDataPackStarts(dp, -256, -256, 255, 255, 0, NULL, 0), first);
+    ASSERT_EQ(ret, getDataPackStarts(dp, -256, -256, 255, 255, 1, starts, 1), count-first);
+    ASSERT_EQ(ret, getDataPackStarts(dp, -30000000, -30000000, 30000000, 30000000,
+        -1, NULL, 0), -1);
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_exclusion(void)
+{
+    DataPack *dp = profile(TESTPACK("plains",
+        SELECT("a", SPREAD EXCLUDE("b")) ","
+        "\"data/p/worldgen/structure_set/b.json\":{\"placement\":{" SPREAD "},"
+        "\"structures\":[{\"structure\":\"p:neither\",\"weight\":1}]}," ENTRY("neither","desert")), 1);
+    if (!dp) return 1;
+    int ret = 0;
+    // An excluded potential placement does not need to pass the biome test.
+    ASSERT_EQ(ret, getDataPackStarts(dp, -256, -256, 255, 255, -1, NULL, 0), 0);
+    freeDataPack(dp);
+    dp = profile(TESTPACK("plains", SELECT("a", SPREAD EXCLUDE("b")) ","
+        SELECT("b", SPREAD EXCLUDE("a"))), 0);
+    ASSERT_TRUE(ret, dp == NULL);
+    freeDataPack(dp);
+    dp = profile(TESTPACK("plains", SELECT("a", "\"type\":\"random_spread\","
+        "\"salt\":1,\"spacing\":8,\"separation\":8")), 0);
+    ASSERT_TRUE(ret, dp == NULL);
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_rings(void)
+{
+    const char *json = TESTPACK("plains", SELECT("ring", "\"type\":\"concentric_rings\","
+        "\"salt\":0,\"distance\":32,\"spread\":3,\"count\":5,\"preferred_biomes\":\"desert\""));
+    DataPack *dp = profile(json, 1);
+    if (!dp) return 1;
+    int ret = 0;
+    for (int seed = -1; seed <= 1; seed++) {
+        StrongholdIter sh;
+        initFirstStronghold(&sh, MC_26_4, seed);
+        ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, seed));
+        DataPackStart starts[5];
+        int n = getDataPackStarts(dp, -8192, -8192, 8191, 8191, -1, starts, 5);
+        ASSERT_EQ(ret, n, 5);
+        for (int i = 0; i < n && i < 5; i++) {
+            // The first ring has the same three positions for any count >= 3.
+            nextStronghold(&sh, NULL);
+            if (i < 3) {
+                ASSERT_EQ(ret, starts[i].x, sh.pos.x-4);
+                ASSERT_EQ(ret, starts[i].z, sh.pos.z-4);
+            }
+        }
+    }
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_vanilla_tags(void)
+{
+    const char *json = "{\"packs\":[{" FIXED ","
+        "\"data/minecraft/tags/worldgen/biome/has_structure/trail_ruins.json\":"
+        "{\"values\":[\"plains\"]},"
+        "\"data/minecraft/worldgen/structure_set/villages.json\":"
+        "{\"placement\":{" SPREAD "},\"structures\":[]}}]}";
+    DataPack *dp = profile(json, 1);
+    if (!dp) return 1;
+    int ret = 0;
+    ASSERT_TRUE(ret, isViableDataPackStructurePos(dp, Trail_Ruins, 1328, 336));
+    ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Village, 16, 16), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
+int main(void)
+{
+    int ret = test_weighted(0,0) + test_weighted(1,0) + test_weighted(0,1);
+    ret += test_exclusion() + test_rings() + test_vanilla_tags();
+    return ret != 0;
+}

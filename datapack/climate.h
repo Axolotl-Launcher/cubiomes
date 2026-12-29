@@ -1,0 +1,57 @@
+#ifndef CUBIOMES_DATAPACK_CLIMATE_H_
+#define CUBIOMES_DATAPACK_CLIMATE_H_
+
+#include "internal.h"
+
+enum {
+    DP_MAX_NODES = 8192, DP_MAX_REFS = 512, DP_MAX_KNOTS = 4096,
+    DP_MAX_NOISES = 128
+};
+
+typedef enum {
+    VALUE, ADD, MUL, MINIMUM, MAXIMUM, CLAMP, RANGE, ABSOLUTE, SQUARE,
+    CUBE, HALF_NEG, QUARTER_NEG, SQUEEZE, GRADIENT, SPLINE, SAMPLE,
+    SHIFT_X, SHIFT_Z, SHIFT_ALL, FOLDED, OFFSET, DEPTH
+} Operation;
+
+typedef struct Expression Expression;
+typedef struct {
+    float location, derivative;
+    Expression *value;
+} Knot;
+
+typedef struct NamedNoise {
+    struct NamedNoise *next;
+    DoublePerlinNoise noise;
+    PerlinNoise *octaves;
+    Xoroshiro salt;
+    double amplitudes[16];
+    int first, count;
+} NamedNoise;
+
+typedef struct {
+    int builtin;
+    NamedNoise *custom;
+} Sampler;
+
+struct Expression {
+    Operation op;
+    int cache;
+    Expression *a, *b, *c;
+    double low, high;
+    union {
+        Sampler sampler;
+        struct { int count; Knot *points; } spline;
+        struct { double from, to; } gradient;
+    } data;
+};
+
+struct Climate {
+    Expression *roots[6];
+    Expression *standard[10];
+    NamedNoise *noises;
+    int nodes, refs, knots, noiseCount;
+};
+
+int dpNoise(Builder *b, Sampler *s, const char *name);
+#endif

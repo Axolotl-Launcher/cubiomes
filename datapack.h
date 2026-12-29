@@ -1,0 +1,75 @@
+#ifndef CUBIOMES_DATAPACK_H_
+#define CUBIOMES_DATAPACK_H_
+
+#include "generator.h"
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct DataPack DataPack;
+struct cJSON;
+
+enum DataPackWarnings {
+    DP_TERRAIN = 1,       ///< Modified terrain, vanilla surface heights.
+    DP_START = 2,         ///< Some start pieces use an estimated biome anchor.
+    DP_PLACEMENT = 4,     ///< Unsupported placements were skipped.
+    DP_BIOME_TAG = 8,     ///< Unavailable required tag or biome members.
+    DP_DIMENSION = 16,    ///< Additional dimensions are not mapped.
+    DP_INACTIVE = 32,     ///< A biome definition has no active distribution.
+};
+
+typedef struct DataPackStart {
+    int x, z;             ///< Start chunk origin in block coordinates.
+    int structure;        ///< Index into the profile's structure registry.
+} DataPackStart;
+
+/// Compile an ordered resource snapshot for Java 1.18+ (structures 1.19+).
+/// See docs/datapacks.md for the format. The input may be released on return.
+/// On failure returns NULL and writes a diagnostic if errorSize is nonzero.
+/// As with Generator, use separate instances for concurrent queries.
+DataPack *loadDataPack(int mc, uint32_t flags, const char *json,
+        char *error, size_t errorSize);
+/// Same contract for hosts with an already parsed cJSON tree.
+DataPack *compileDataPack(int mc, uint32_t flags, const struct cJSON *snapshot,
+        char *error, size_t errorSize);
+void freeDataPack(DataPack *pack);
+unsigned getDataPackWarnings(const DataPack *pack);
+
+/// IDs are local to the snapshot. Unchanged vanilla IDs retain their values.
+/// A non-NULL name for a palette slot (0..255) denotes a custom definition.
+/// Color is optional and receives 0xRRGGBB. Names are owned by the profile.
+const char *getDataPackBiomeName(const DataPack *pack, int id, uint32_t *color);
+/// Mask of dimensions where this ID can occur (1 << (dim + 1)).
+unsigned getDataPackBiomeDims(const DataPack *pack, int id);
+int getDataPackStructureCount(const DataPack *pack);
+const char *getDataPackStructureName(const DataPack *pack, int index);
+/// A bit for each possible dimension, using 1 << (dim + 1).
+unsigned getDataPackStructureDims(const DataPack *pack, int index);
+/// Nonzero if placement uses an estimated start or a vanilla heightmap
+/// for a dimension whose terrain has been customized.
+int isDataPackStructureEstimated(const DataPack *pack, int index);
+/// Returns nonzero if this dimension's distribution or climate has changed.
+int hasDataPackBiomeSource(const DataPack *pack, int dim);
+
+/// Select dimension and seed before sampling. Returns zero for invalid input.
+int applyDataPackSeed(DataPack *pack, int dim, uint64_t seed);
+/// As in getBiomeAt, scale 4 uses quart coordinates, scale 1 uses blocks.
+/// Returns none on error. Structure placement always uses the quart sampler.
+int getDataPackBiomeAt(const DataPack *pack, int scale, int x, int y, int z);
+
+/// Query an inclusive block rectangle. Use -1 to include every structure.
+/// Returns the number of starts (possibly more than capacity) or -1 on error.
+int getDataPackStarts(DataPack *pack, int x0, int z0, int x1, int z1,
+        int structure, DataPackStart *out, int capacity);
+/// Return a vanilla stronghold stair position, adjusting for preferred biome tags.
+int getDataPackStronghold(DataPack *pack, int index, int *x, int *z);
+/// For vanilla candidates returned by getStructurePos. Suppresses sets
+/// replaced by the pack, and applies the active biome source and tags.
+int isViableDataPackStructurePos(DataPack *pack, int structureType, int x, int z);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

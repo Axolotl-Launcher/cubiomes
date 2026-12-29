@@ -348,6 +348,9 @@ int isEndChunkEmpty(const EndNoise *en, const SurfaceNoise *sn, uint64_t seed,
 // Finding Strongholds and Spawn
 //==============================================================================
 
+/// Whether a biome is preferred when adjusting stronghold ring positions.
+int isStrongholdBiome(int mc, int id);
+
 /// Finds the approximate location of the first stronghold (+/-112 blocks),
 /// which can be determined from the lower 48 bits of the world seed without
 /// biome checks. If 'sh' is not NULL, it will be initialized for iteration

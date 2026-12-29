@@ -22,6 +22,7 @@ I have set up the automatic creation of Java bindings based on commits to the ma
 Below is a list of all the major features in this library:
 
 - Biome generation (b1.7+).
+- [Data pack biome sources and structure starts](docs/datapacks.md) (1.18+ biomes, 1.19+ structures).
 - Terrain generation (1.14+).
 - Canyon/cave carvers (1.13+).
 - Structure placements and properties (b1.8+).
