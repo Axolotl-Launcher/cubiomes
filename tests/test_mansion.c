@@ -159,6 +159,8 @@ static int test_limits(void)
     ASSERT_EQ(ret, opts.markerCount, 35);
     ASSERT_EQ(ret, markers[1].type, -1);
     ASSERT_EQ(ret, getMansionPieces(pieces, 1, salt, MC_1_10, 0, 0, 0, &opts), -1);
+    ASSERT_EQ(ret, getLootTableCountForStructure(Mansion, MC_1_10), 0);
+    ASSERT_EQ(ret, getLootTableCountForStructure(Mansion, MC_1_11), 1);
     ASSERT_EQ(ret, opts.markerCount, 0);
     ASSERT_TRUE(ret, !opts.truncated);
     ASSERT_EQ(ret, getMansionPieces(pieces, 0, salt, MC_26_4, 0, 0, 0, NULL), -1);

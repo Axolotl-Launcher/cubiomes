@@ -3004,6 +3004,8 @@ int getVariant(StructureVariant *r, int structType, int mc, uint64_t seed,
             r->z = 1 - r->sz;
         return 1;
     case Outpost:
+        if (mc < MC_1_14)
+            return 0;
         r->rotation = nextInt(&rng, 4); // NONE, CLOCKWISE_90, CLOCKWISE_180, COUNTERCLOCKWISE_90
         return 1;
     case Desert_Pyramid:
@@ -3105,8 +3107,8 @@ int getLootTableCountForStructure(int structure, int mc) {
     case Ocean_Ruin: return 2;
     case Shipwreck: return 3;
     case Monument: return 0;
-    case Mansion: return 1;
-    case Outpost: return 1;
+    case Mansion: return mc >= MC_1_11;
+    case Outpost: return mc >= MC_1_14;
     case Ruined_Portal:
     case Ruined_Portal_N: return 1;
     case Ancient_City: return 2;

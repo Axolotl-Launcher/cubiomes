@@ -147,6 +147,10 @@ static int test_outpost_and_excavation(void)
     ASSERT_STR_EQ(ret, pieces[0].name, "pillager_outpost/watchtower");
     ASSERT_EQ(ret, pieces[0].lootSeeds[0], UINT64_C(8804272250348254677));
     ASSERT_EQ(ret, getJigsawPieces(pieces, 1, Outpost, salt, NULL, MC_1_13, 0, 0, 0, NULL), -1);
+    ASSERT_EQ(ret, getVariant(&sv, Outpost, MC_1_13, 0, 0, 0, -1), 0);
+    ASSERT_NONZERO(ret, getVariant(&sv, Outpost, MC_1_14, 0, 0, 0, -1));
+    ASSERT_EQ(ret, getLootTableCountForStructure(Outpost, MC_1_13), 0);
+    ASSERT_EQ(ret, getLootTableCountForStructure(Outpost, MC_1_14), 1);
 
     ASSERT_EQ(ret, generate(Trail_Ruins, -1, 0, 0, 0, &opts), 17);
     ASSERT_EQ(ret, opts.markerCount, 90);
