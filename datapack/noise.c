@@ -112,6 +112,19 @@ static int legacyNoise(const cJSON *def, NamedNoise *n)
 
 int dpNoise(Builder *b, Sampler *s, const char *name)
 {
+    if (b->climate->legacy && b->dimension == DIM_NETHER) {
+        if (vanilla(name, "temperature") || vanilla(name, "nether/temperature"))
+            s->builtin = NETHER_TEMPERATURE;
+        else if (vanilla(name, "vegetation") || vanilla(name, "nether/vegetation"))
+            s->builtin = NETHER_VEGETATION;
+        else if (vanilla(name, "offset"))
+            s->builtin = ZERO_SHIFT;
+        else
+            return dpFail(b, "Unsupported legacy Nether climate noise", name);
+        return 1;
+    }
+    if (b->climate->legacy)
+        return dpFail(b, "Unsupported legacy climate noise", name);
     Resource *r = dpGet(b, DP_REG_NOISE, name);
     if (!r) {
         static const char *regular[] = {
@@ -122,7 +135,8 @@ int dpNoise(Builder *b, Sampler *s, const char *name)
             "offset", "ridge"
         };
         for (int i = 0; i < NP_MAX; i++) {
-            if (vanilla(name, (b->pack->flags & LARGE_BIOMES) ? large[i] : regular[i])) {
+            if (vanilla(name, b->dimension == DIM_OVERWORLD &&
+                    (b->pack->flags & LARGE_BIOMES) ? large[i] : regular[i])) {
                 s->builtin = i;
                 return 1;
             }
@@ -133,7 +147,7 @@ int dpNoise(Builder *b, Sampler *s, const char *name)
         s->custom = r->compiled;
         return 1;
     }
-    Climate *c = b->pack->climate;
+    Climate *c = b->climate;
     if (++c->noiseCount > DP_MAX_NOISES) return dpFail(b, "Too many climate noises", name);
     NamedNoise *noise = dpAlloc(b, 1, sizeof(*noise));
     if (!noise) return 0;
@@ -182,6 +196,28 @@ static double wrap(double x)
     return x - floor(x / 33554432.0 + 0.5) * 33554432.0;
 }
 
+static double wrappedOctaves(const OctaveNoise *stack, double x, double y, double z)
+{
+    double result = 0;
+    for (int i = 0; i < stack->octcnt; i++) {
+        const PerlinNoise *p = stack->octaves+i;
+        double f = p->lacunarity;
+        result += p->amplitude * samplePerlin(p, wrap(x*f), wrap(y*f), wrap(z*f), 0, 0);
+    }
+    return result;
+}
+
+// Vanilla climate scales stay within the fast path. Data packs can sample
+// much higher frequencies, so wrap each octave before converting to cells.
+double dpLegacyNoise(const DoublePerlinNoise *n, double x, double y, double z)
+{
+    if (fabs(x) < 16000000 && fabs(y) < 16000000 && fabs(z) < 16000000)
+        return sampleDoublePerlin(n, x, y, z);
+    double f = 337.0/331.0;
+    return (wrappedOctaves(&n->octA, x, y, z) +
+        wrappedOctaves(&n->octB, x*f, y*f, z*f)) * n->amplitude;
+}
+
 double dpModernNoise(const DoublePerlinNoise *n, double x, double y, double z)
 {
     double result = 0;
@@ -201,7 +237,10 @@ void dpSeedClimate(DataPack *dp, uint64_t seed)
     Xoroshiro rng;
     xSetSeed(&rng, seed);
     uint64_t lo = xNextLong(&rng), hi = xNextLong(&rng);
-    for (NamedNoise *n = dp->climate->noises; n; n = n->next) {
+    int dim = dp->generator.dim;
+    // A custom End or Nether router can refer to the Overworld noise keys.
+    if (dim != DIM_OVERWORLD) setBiomeSeed(&dp->generator.bn, seed, 0);
+    for (NamedNoise *n = dp->source[dim+1].climate->noises; n; n = n->next) {
         if (!n->octaves) continue;
         Xoroshiro key = {lo ^ n->salt.lo, hi ^ n->salt.hi};
         if (n->modern) {

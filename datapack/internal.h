@@ -16,7 +16,7 @@
 typedef enum {
     DP_REG_BIOME, DP_REG_BIOME_TAG, DP_REG_PRESET, DP_REG_DIMENSION, DP_REG_PARAMETERS, DP_REG_SETTINGS,
     DP_REG_DENSITY, DP_REG_NOISE, DP_REG_STRUCTURE, DP_REG_STRUCTURE_SET, DP_REG_POOL, DP_REG_TEMPLATE,
-    DP_REG_NREGISTRIES
+    DP_REG_COLORS, DP_REG_NREGISTRIES
 } Registry;
 
 typedef struct {
@@ -49,6 +49,7 @@ static inline int hasBiome(const BiomeSet *set, int id)
 
 typedef struct {
     ClimateTree *tree;
+    Climate *climate;
     int fixed;  // none for multi_noise / vanilla
     BiomeSet possible;
 } BiomeSource;
@@ -62,13 +63,15 @@ struct DataPack {
     const char *biomes[256];
     uint32_t color[256];
     BiomeSource source[3]; // indexed by dimension + 1
-    Climate *climate;
+    unsigned terrain; // mask of dimensions with modified heights
     Structures *structures;
 };
 
 // Build-only resources. No cJSON reference survives compilation.
 typedef struct {
     DataPack *pack;
+    Climate *climate;
+    int dimension;
     Resource *resources;
     int count;
     size_t allocated;
@@ -112,7 +115,8 @@ Resource *dpGet(const Builder *b, Registry type, const char *id);
 int dpLast(const Builder *b, int i);
 int dpBiomeId(const DataPack *dp, const char *name);
 int dpBiomes(Builder *b, const cJSON *snapshot);
-int dpClimate(Builder *b, const cJSON *settings);
+int dpClimate(Builder *b, int dim, const cJSON *settings);
+int dpEndBiome(const DataPack *dp, int x, int y, int z);
 void dpSeedClimate(DataPack *dp, uint64_t seed);
 void dpSampleClimate(const DataPack *dp, int64_t np[6], int x, int y, int z);
 int dpStructures(Builder *b);

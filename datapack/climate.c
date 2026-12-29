@@ -24,16 +24,21 @@ static Expression *invalid(Builder *b, const char *reason, const char *name)
 
 static Expression *node(Builder *b, Operation op)
 {
-    if (++b->pack->climate->nodes > DP_MAX_NODES)
+    if (++b->climate->nodes > DP_MAX_NODES)
         return invalid(b, "Too many density function nodes", NULL);
     Expression *e = dpAlloc(b, 1, sizeof(*e));
     if (e) e->op = op;
     return e;
 }
 
-static void pathOf(const DataPack *dp, int i, char name[DP_ID])
+static int large(const Builder *b)
 {
-    const char *prefix = (dp->flags & LARGE_BIOMES) ? "overworld_large_biomes/" : "overworld/";
+    return b->dimension == DIM_OVERWORLD && (b->pack->flags & LARGE_BIOMES);
+}
+
+static void pathOf(const Builder *b, int i, char name[DP_ID])
+{
+    const char *prefix = large(b) ? "overworld_large_biomes/" : "overworld/";
     if (i == RIDGES || i == RIDGES_FOLDED) prefix = "overworld/";
     if (i == SHIFT_X_FN || i == SHIFT_Z_FN) prefix = "";
     snprintf(name, DP_ID, "minecraft:%s%s", prefix, paths[i]);
@@ -42,7 +47,7 @@ static void pathOf(const DataPack *dp, int i, char name[DP_ID])
 static Expression *standard(Builder *b, int i, int depth)
 {
     char name[DP_ID];
-    pathOf(b->pack, i, name);
+    pathOf(b, i, name);
     return reference(b, name, depth+1);
 }
 
@@ -77,7 +82,7 @@ static Expression *builtin(Builder *b, int i, int depth)
         };
         char name[DP_ID];
         snprintf(name, sizeof(name), "%s%s", names[i],
-            i < DEPTH_FN && (b->pack->flags & LARGE_BIOMES) ? "_large" : "");
+            i < DEPTH_FN && large(b) ? "_large" : "");
         e->low = 0.25;
         e->a = standard(b, SHIFT_X_FN, depth);
         e->c = standard(b, SHIFT_Z_FN, depth);
@@ -92,7 +97,7 @@ static Expression *reference(Builder *b, const char *name, int depth)
 {
     if (b->failed) return NULL;
     if (depth >= DP_MAX_DEPTH) return invalid(b, "Density graph too deep", name);
-    Climate *c = b->pack->climate;
+    Climate *c = b->climate;
     Resource *r = dpGet(b, DP_REG_DENSITY, name);
     Expression *e;
     if (r) {
@@ -106,9 +111,13 @@ static Expression *reference(Builder *b, const char *name, int depth)
         char id[DP_ID];
         int i;
         for (i = 0; i < STANDARD_COUNT; i++) {
-            pathOf(b->pack, i, id);
+            pathOf(b, i, id);
             if (vanilla(name, id+10)) break;
         }
+        if (vanilla(name, "y")) return node(b, Y_COORD);
+        if (vanilla(name, "zero")) return node(b, VALUE);
+        if (b->dimension == DIM_END && vanilla(name, "end/islands"))
+            return node(b, END_ISLANDS);
         if (i == STANDARD_COUNT)
             return invalid(b, "Unknown climate density function", name);
         if (c->standard[i]) return c->standard[i];
@@ -136,7 +145,7 @@ static Expression *spline(Builder *b, const cJSON *obj, int depth)
     e->a = expression(b, field(obj, "coordinate"), depth+1);
     const cJSON *points = field(obj, "points"), *p;
     int n = cJSON_GetArraySize(points);
-    if (!cJSON_IsArray(points) || !n || (b->pack->climate->knots += n) > DP_MAX_KNOTS)
+    if (!cJSON_IsArray(points) || !n || (b->climate->knots += n) > DP_MAX_KNOTS)
         return invalid(b, "Invalid spline size", NULL);
     e->data.spline.count = n;
     Knot *knots = e->data.spline.points = dpAlloc(b, n, sizeof(*knots));
@@ -196,7 +205,7 @@ static Expression *expression(Builder *b, const cJSON *v, int depth)
     static const struct { const char *name; Operation op; } operations[] = {
         {"add", ADD}, {"sub", SUBTRACT}, {"mul", MUL}, {"div", DIVIDE},
         {"lerp", INTERPOLATE}, {"interval_select", INTERVAL}, {"negate", NEGATE},
-        {"gradient", GRADIENT}, {"min", MINIMUM}, {"max", MAXIMUM},
+        {"slice", SLICE}, {"distance_to_point", DISTANCE}, {"gradient", GRADIENT}, {"min", MINIMUM}, {"max", MAXIMUM},
         {"abs", ABSOLUTE}, {"square", SQUARE}, {"cube", CUBE},
         {"half_negative", HALF_NEG}, {"quarter_negative", QUARTER_NEG},
         {"squeeze", SQUEEZE}, {"clamp", CLAMP}, {"range_choice", RANGE},
@@ -207,6 +216,10 @@ static Expression *expression(Builder *b, const cJSON *v, int depth)
     if (depth >= DP_MAX_DEPTH) return invalid(b, "Density graph too deep", NULL);
     if (cJSON_IsString(v)) return reference(b, string(v), depth);
     const char *type = string(field(v, "type"));
+    if (b->dimension == DIM_END && vanilla(type, "end_islands"))
+        return node(b, END_ISLANDS);
+    if (b->dimension == DIM_END && vanilla(type, "end_outer_islands"))
+        return node(b, OUTER_ISLANDS);
     if (cJSON_IsNumber(v) || vanilla(type, "constant") ||
         vanilla(type, "blend_alpha") || vanilla(type, "blend_offset")) {
         Expression *e = node(b, VALUE);
@@ -255,6 +268,26 @@ static Expression *expression(Builder *b, const cJSON *v, int depth)
         e->b = expression(b, field(v, "when_in_range"), depth+1);
         e->c = expression(b, field(v, "when_out_of_range"), depth+1);
         break;
+    case DISTANCE: {
+        const cJSON *point = field(v, "point");
+        if (!vanilla(string(field(v, "metric")), "euclidean") ||
+            !cJSON_IsArray(point) || cJSON_GetArraySize(point) != 3)
+            return invalid(b, "Expected a Euclidean distance to a point", NULL);
+        for (int j = 0; j < 3; j++) {
+            if (!dpInt(cJSON_GetArrayItem(point, j), -31000000, 31000000, e->data.point+j))
+                return invalid(b, "Invalid distance coordinate", NULL);
+        }
+        break;
+    }
+    case SLICE: {
+        const char *axis = string(field(v, "axis"));
+        if ((!equal(axis, "x") && !equal(axis, "y") && !equal(axis, "z")) ||
+            !dpInt(field(v, "coordinate"), -31000000, 31000000, &e->data.slice.at))
+            return invalid(b, "Invalid density slice", axis);
+        e->data.slice.axis = axis[0];
+        e->b = expression(b, field(v, "input"), depth+1);
+        break;
+    }
     case GRADIENT: {
         const char *axis = vanilla(type, "gradient") ? string(field(v, "axis")) : "y";
         if (!equal(axis, "x") && !equal(axis, "y") && !equal(axis, "z"))
@@ -268,8 +301,7 @@ static Expression *expression(Builder *b, const cJSON *v, int depth)
         break;
     }
     case SAMPLE:
-        if (!dpNumber(field(v, "xz_scale"), 16, &e->low) ||
-            !dpNumber(field(v, "y_scale"), 16, &e->high))
+        if (!number(v, "xz_scale", &e->low) || !number(v, "y_scale", &e->high))
             return invalid(b, "Invalid noise scale", NULL);
         if (field(v, "shift_x")) e->a = expression(b, field(v, "shift_x"), depth+1);
         if (field(v, "shift_y")) e->b = expression(b, field(v, "shift_y"), depth+1);
@@ -293,7 +325,7 @@ static int terrainOverride(const Builder *b)
         "factor", "jaggedness", "sloped_cheese", "final_density",
         "chunk_surface_level", "preliminary_surface_level"
     };
-    const char *prefix = b->pack->flags & LARGE_BIOMES ? "overworld_large_biomes" : "overworld";
+    const char *prefix = large(b) ? "overworld_large_biomes" : "overworld";
     for (size_t i = 0; i < sizeof(roots)/sizeof(*roots); i++) {
         char id[DP_ID];
         snprintf(id, sizeof(id), "%s/%s", prefix, roots[i]);
@@ -303,40 +335,105 @@ static int terrainOverride(const Builder *b)
         dpGet(b, DP_REG_NOISE, "jagged");
 }
 
-int dpClimate(Builder *b, const cJSON *settings)
+static int overworldOverrides(const Builder *b, int *terrain)
 {
-    DataPack *dp = b->pack;
-    const cJSON *router = field(settings, "noise_router");
-    if (settings && !cJSON_IsObject(router))
-        return dpFail(b, "Missing Overworld noise router", NULL);
-    int custom = router != NULL;
-    if (field(router, "final_density") || field(settings, "noise") || terrainOverride(b))
-        dp->warnings |= DP_TERRAIN;
+    int custom = 0;
+    if (terrainOverride(b)) *terrain = 1;
     for (int i = 0; i < STANDARD_COUNT; i++) {
         char name[DP_ID];
-        pathOf(dp, i, name);
+        pathOf(b, i, name);
         if (!dpGet(b, DP_REG_DENSITY, name)) continue;
         custom = 1;
-        if (i >= CONTINENTS) dp->warnings |= DP_TERRAIN;
+        if (i >= CONTINENTS) *terrain = 1;
     }
     static const char *noises[] = {
         "temperature", "vegetation", "continentalness", "erosion", "offset", "ridge"
     };
     for (int i = 0; i < 6; i++) {
         char name[DP_ID];
-        snprintf(name, sizeof(name), "%s%s", noises[i],
-            i < 4 && (dp->flags & LARGE_BIOMES) ? "_large" : "");
+        snprintf(name, sizeof(name), "%s%s", noises[i], i < 4 && large(b) ? "_large" : "");
         if (!dpGet(b, DP_REG_NOISE, name)) continue;
         custom = 1;
-        if (i >= NP_CONTINENTALNESS) dp->warnings |= DP_TERRAIN;
+        if (i >= NP_CONTINENTALNESS) *terrain = 1;
     }
-    if (!custom || dp->source[DIM_OVERWORLD+1].fixed != none) return 1;
-    Climate *c = dp->climate = dpAlloc(b, 1, sizeof(*c));
+    return custom;
+}
+
+// A named expression normally runs once per sample. A slice has a separate
+// position and cache, so a small graph of nested slices could require
+// exponentially many evaluations. Bound the expanded work before sampling.
+static int fits(const Expression *e, uint64_t *seen, int depth, int *budget)
+{
+    if (!e) return 1;
+    if (depth >= DP_MAX_DEPTH || --*budget < 0) return 0;
+    if (e->cache) {
+        unsigned id = e->cache-1;
+        uint64_t mask = UINT64_C(1) << (id & 63);
+        if (seen[id >> 6] & mask) return 1;
+        seen[id >> 6] |= mask;
+    }
+    depth++;
+    if (e->op == SLICE) {
+        uint64_t local[DP_MAX_REFS/64] = {0};
+        return fits(e->b, local, depth, budget);
+    }
+    if (e->op == SPLINE) {
+        for (int i = 0; i < e->data.spline.count; i++)
+            if (!fits(e->data.spline.points[i].value, seen, depth, budget)) return 0;
+    } else if (e->op == INTERVAL) {
+        for (int i = 0; i <= e->data.intervals.count; i++)
+            if (!fits(e->data.intervals.values[i], seen, depth, budget)) return 0;
+    } else if (e->op == OFFSET && !fits(e->data.folded, seen, depth, budget)) {
+        return 0;
+    }
+    return fits(e->a, seen, depth, budget) && fits(e->b, seen, depth, budget) &&
+        fits(e->c, seen, depth, budget);
+}
+
+int dpClimate(Builder *b, int dim, const cJSON *settings)
+{
+    DataPack *dp = b->pack;
+    BiomeSource *source = dp->source + dim+1;
+    b->dimension = dim;
+    const cJSON *router = field(settings, "noise_router");
+    if (settings && !cJSON_IsObject(router))
+        return dpFail(b, "Missing dimension noise router", NULL);
+    int custom = router != NULL;
+    int terrain = field(router, "final_density") || field(settings, "noise");
+    if (dim == DIM_OVERWORLD) custom |= overworldOverrides(b, &terrain);
+    if (dim == DIM_END && dpGet(b, DP_REG_DENSITY, "end/islands"))
+        custom = terrain = 1;
+    if (terrain) {
+        dp->warnings |= DP_TERRAIN;
+        dp->terrain |= 1u << (dim+1);
+    }
+    if (!custom || source->fixed != none) return 1;
+    // Named functions are shared within a router. Their bindings (especially
+    // shift and temperature) can differ between dimensions of the same world.
+    for (int i = 0; i < b->count; i++) {
+        Resource *r = b->resources+i;
+        if (r->type == DP_REG_DENSITY || r->type == DP_REG_NOISE) r->compiled = NULL;
+    }
+    Climate *c = b->climate = source->climate = dpAlloc(b, 1, sizeof(*c));
     if (!c) return 0;
+    const cJSON *legacy = field(settings, "legacy_random_source");
+    c->legacy = cJSON_IsTrue(legacy) || (cJSON_IsNumber(legacy) && legacy->valueint);
+    uint64_t seen[DP_MAX_REFS/64] = {0};
+    int budget = DP_MAX_NODES * 2;
     for (int i = 0; i < 6; i++) {
+        if (dim == DIM_END && !source->tree && i != EROSION) continue;
         const cJSON *root = field(router, paths[i]);
-        c->roots[i] = root ? expression(b, root, 0) : standard(b, i, 0);
+        if (root)
+            c->roots[i] = expression(b, root, 0);
+        else if (dim == DIM_OVERWORLD)
+            c->roots[i] = standard(b, i, 0);
+        else if (dim == DIM_END && i == EROSION)
+            c->roots[i] = reference(b, "end/islands", 0);
+        else
+            continue; // Inherit vanilla axes omitted by a partial router.
         if (!c->roots[i]) return 0;
+        if (!fits(c->roots[i], seen, 0, &budget))
+            return dpFail(b, "Density graph exceeds the sampling limit", paths[i]);
     }
     return 1;
 }

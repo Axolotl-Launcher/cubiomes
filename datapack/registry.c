@@ -126,7 +126,7 @@ static int resource(Builder *b, const cJSON *entry)
         "dimension/", "worldgen/multi_noise_biome_source_parameter_list/",
         "worldgen/noise_settings/", "worldgen/density_function/", "worldgen/noise/",
         "worldgen/structure/", "worldgen/structure_set/", "worldgen/template_pool/",
-        "structure/"
+        "structure/", "worldgen/"
     };
     const char *path = entry->string;
     if (!path || strncmp(path, "data/", 5)) return 1;
@@ -145,6 +145,8 @@ static int resource(Builder *b, const cJSON *entry)
         }
     }
     if (!key) return 1;
+    if (type == DP_REG_COLORS && !equal(path, "data/c/worldgen/biome_colors.json"))
+        return 1;
     const char *ext = strrchr(key, '.');
     if (!equal(ext, type == DP_REG_TEMPLATE ? ".nbt" : ".json")) return 1;
     size_t nsLen = dir - ns - 1, keyLen = ext - key, len = nsLen + 1 + keyLen;
@@ -256,7 +258,7 @@ int applyDataPackSeed(DataPack *dp, int dim, uint64_t seed)
     free(dp->surface);
     dp->surface = NULL;
     applySeed(&dp->generator, dim, seed);
-    if (dim == DIM_OVERWORLD && dp->climate) dpSeedClimate(dp, seed);
+    if (dp->source[dim+1].climate) dpSeedClimate(dp, seed);
     dp->ready = 1;
     return 1;
 }

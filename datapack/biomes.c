@@ -68,6 +68,26 @@ static int parseColor(const cJSON *value, uint32_t *rgb)
     return 1;
 }
 
+// Community map colors are keyed by full biome ID. A higher priority pack
+// can recolor one entry without discarding colors for unrelated biomes.
+static int mapColor(const Builder *b, const char *name, uint32_t *rgb)
+{
+    const Resource *r = dpGet(b, DP_REG_COLORS, "c:biome_colors");
+    while (r && r->type == DP_REG_COLORS) {
+        const cJSON *entry = field(r->json, name);
+        int red, green, blue;
+        if (dpInt(field(entry, "r"), 0, 255, &red) &&
+            dpInt(field(entry, "g"), 0, 255, &green) &&
+            dpInt(field(entry, "b"), 0, 255, &blue)) {
+            *rgb = (uint32_t)(red << 16 | green << 8 | blue);
+            return 1;
+        }
+        if (r == b->resources) break;
+        r--;
+    }
+    return 0;
+}
+
 static int palette(Builder *b)
 {
     DataPack *dp = b->pack;
@@ -79,7 +99,8 @@ static int palette(Builder *b)
         int id = builtin(dp->mc, r->name);
         const cJSON *effects = field(r->json, "effects");
         uint32_t color;
-        if (!parseColor(field(effects, "grass_color"), &color) &&
+        if (!mapColor(b, r->name, &color) &&
+            !parseColor(field(effects, "grass_color"), &color) &&
             !parseColor(field(effects, "foliage_color"), &color)) {
             if (id != none) continue;
             // Many packs give every biome the same water color. Give each
@@ -209,7 +230,7 @@ static int biomeSource(Builder *b, int dim, const cJSON *source)
         insertBiome(&src->possible, src->fixed);
         return 1;
     }
-    if (dim == DIM_END) {
+    if (dim == DIM_END && !typeIs(source, "multi_noise")) {
         if (source && !typeIs(source, "the_end"))
             return dpFail(b, "Unsupported biome source", string(field(source, "type")));
     } else {
@@ -229,7 +250,7 @@ static int biomeSource(Builder *b, int dim, const cJSON *source)
             }
         }
         if (entries) return distribution(b, src, entries);
-        if (!vanilla(preset, fallback))
+        if (dim == DIM_END || !vanilla(preset, fallback))
             return dpFail(b, "Unsupported multi_noise preset", preset);
     }
     for (int id = 0; id < 256; id++)
@@ -242,6 +263,45 @@ static const cJSON *dimension(const cJSON *root, const char *id)
 {
     const cJSON *value = field(root, id);
     return value ? value : field(root, id + 10);
+}
+
+// The named Nether preset can still be used with a replacement noise
+// router. Its other four coordinates are zero for every point.
+static int netherPreset(Builder *b, BiomeSource *src)
+{
+    static const int values[5][4] = {
+        {nether_wastes, 0, 0, 0}, {soul_sand_valley, 0, -5000, 0},
+        {crimson_forest, 4000, 0, 0}, {warped_forest, 0, 5000, 3750},
+        {basalt_deltas, -5000, 0, 1750}
+    };
+    Point *points = dpAlloc(b, 5, sizeof(*points));
+    if (!points) return 0;
+    for (int i = 0; i < 5; i++) {
+        points[i].order = i;
+        points[i].id = values[i][0];
+        points[i].box.lo[0] = points[i].box.hi[0] = values[i][1];
+        points[i].box.lo[1] = points[i].box.hi[1] = values[i][2];
+        points[i].box.offset = values[i][3];
+    }
+    src->tree = build(b, points, 5);
+    return src->tree != NULL;
+}
+
+static int router(Builder *b, int dim, const cJSON *settings)
+{
+    const char *fallback = dim == DIM_NETHER ? "nether" : dim == DIM_END ? "end" :
+        (b->pack->flags & LARGE_BIOMES) ? "large_biomes" : "overworld";
+    const char *name = settings ? string(settings) : fallback;
+    if (name) {
+        const Resource *s = dpGet(b, DP_REG_SETTINGS, name);
+        if (!s && !vanilla(name, fallback))
+            return dpFail(b, "Unsupported noise settings", name);
+        settings = s ? s->json : NULL;
+    }
+    if (!dpClimate(b, dim, settings)) return 0;
+    BiomeSource *src = b->pack->source + dim+1;
+    if (dim == DIM_NETHER && src->climate && !src->tree) return netherPreset(b, src);
+    return 1;
 }
 
 int dpBiomes(Builder *b, const cJSON *snapshot)
@@ -281,17 +341,7 @@ int dpBiomes(Builder *b, const cJSON *snapshot)
         if (def && (!typeIs(gen, "noise") || !source))
             return dpFail(b, "Unsupported dimension generator", id);
         if (!biomeSource(b, dim, source)) return 0;
-        if (dim == DIM_OVERWORLD) {
-            const cJSON *settings = field(gen, "settings");
-            const char *name = settings ? string(settings) : large ? "large_biomes" : "overworld";
-            if (name) {
-                const Resource *s = dpGet(b, DP_REG_SETTINGS, name);
-                if (!s && !vanilla(name, large ? "large_biomes" : "overworld"))
-                    return dpFail(b, "Unsupported noise settings", name);
-                settings = s ? s->json : NULL;
-            }
-            if (!dpClimate(b, settings)) return 0;
-        }
+        if (!router(b, dim, field(gen, "settings"))) return 0;
     }
     for (int i = 0; i < 256; i++)
         if (dp->biomes[i] && !getDataPackBiomeDims(dp, i))
@@ -303,7 +353,7 @@ int hasDataPackBiomeSource(const DataPack *dp, int dim)
 {
     if (!dp || dim < -1 || dim > 1) return 0;
     const BiomeSource *s = dp->source + dim + 1;
-    return s->fixed != none || s->tree || (dim == DIM_OVERWORLD && dp->climate);
+    return s->fixed != none || s->tree || s->climate;
 }
 
 typedef struct {
@@ -359,17 +409,14 @@ int getDataPackBiomeAt(const DataPack *dp, int scale, int x, int y, int z)
     if (s->fixed != none) return s->fixed;
     if (scale == 1) voronoiAccess3D(g->sha, x, y, z, &x, &y, &z);
     int64_t np[6] = {0};
-    if (g->dim == DIM_OVERWORLD) {
-        if (dp->climate)
-            dpSampleClimate(dp, np, x, y, z);
-        else
-            sampleBiomeNoise(&g->bn, np, x, y, z, NULL, SAMPLE_NO_BIOME);
-    } else if (g->dim == DIM_NETHER && s->tree) {
-        np[0] = (int64_t)(10000.0f * (float)sampleDoublePerlin(&g->nn.temperature, x, 0, z));
-        np[1] = (int64_t)(10000.0f * (float)sampleDoublePerlin(&g->nn.humidity, x, 0, z));
-    } else {
+    if (g->dim == DIM_OVERWORLD && !s->climate)
+        sampleBiomeNoise(&g->bn, np, x, y, z, NULL, SAMPLE_NO_BIOME);
+    else if (g->dim == DIM_END && !s->tree && s->climate)
+        return dpEndBiome(dp, x, y, z);
+    else if (s->tree || s->climate)
+        dpSampleClimate(dp, np, x, y, z);
+    else
         return getBiomeAt(g, 4, x, y, z);
-    }
     if (!s->tree) return climateToBiome(dp->mc, (const uint64_t *)np, NULL);
     Search search = {np, INT64_MAX, dp->mc >= MC_26_4, INT_MAX, none};
     nearest(s->tree, &search);

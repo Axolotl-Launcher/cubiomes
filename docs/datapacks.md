@@ -48,8 +48,7 @@ complete codecs.
 The caller selects the active data packs and applicable overlays, reads
 directories or archives, then supplies an array of resource dictionaries
 under `packs`. Put the lowest priority first. Each key is a relative,
-slash-separated pack path. Each JSON value is the decoded document, **not**
-an escaped JSON string. A host already using cJSON can pass a borrowed tree
+slash-separated pack path. Pass each JSON value as its decoded document. A host already using cJSON can pass a borrowed tree
 to `compileDataPack`. Both loaders copy what they need. As with other cJSON
 users, serialize calls to its text parser if using it in multiple threads.
 Use one seeded profile per worker.
@@ -57,15 +56,20 @@ Use one seeded profile per worker.
 | Path below `data/<namespace>/` | Role |
 | --- | --- |
 | `worldgen/biome/<id>.json` | Register a name and optional grass or foliage color |
+| `worldgen/biome_colors.json` in namespace `c` | Override map colors using RGB channels keyed by biome ID |
 | `worldgen/world_preset/<id>.json`, `dimension/<id>.json` | Choose a dimension's noise generator and biome source |
 | `worldgen/multi_noise_biome_source_parameter_list/<id>.json` | Resolve a named list or a vanilla preset |
-| `worldgen/noise_settings/<id>.json`, `worldgen/density_function/<id>.json`, `worldgen/noise/<id>.json` | Compile the six Overworld climate channels |
+| `worldgen/noise_settings/<id>.json`, `worldgen/density_function/<id>.json`, `worldgen/noise/<id>.json` | Compile the climate channels for each active dimension |
 | `tags/worldgen/biome/<id>.json` | Merge nested biome tags, optional members and `replace` |
 | `worldgen/structure_set/<id>.json`, `worldgen/structure/<id>.json` | Apply placement, weighted retries and biome filters |
 | `worldgen/template_pool/<id>.json` | Select the weighted starting element |
 | `structure/<id>.nbt` (`structures/` before 1.21) | Supply a decoded template summary as described below |
 
-Other resources are ignored. The last definition of an ID wins. Tags
+Other resources are ignored. The last definition of an ID wins. Map colors
+merge by biome ID. For example, `{"demo:frost":{"r":118,"g":182,"b":205}}`
+in `data/c/worldgen/biome_colors.json` selects `#76b6cd` for a registered
+biome. Without a map color the sampler tries the grass color, then the
+foliage color, then a stable color derived from the ID for a new biome. Tags
 accumulate until a layer sets `replace` to true. The optional root `preset`
 selects a world preset (default `minecraft:normal`, or
 `minecraft:large_biomes` with `LARGE_BIOMES`). A dimension resource overrides
@@ -90,7 +94,7 @@ templates referenced by starting pools. It does not expand custom buildings.
   its traversal order and last-result cache. Upper bounds follow the 26.4
   change. Scale 1 uses block coordinates with 3D Voronoi access. Scale 4 uses
   quart coordinates, including Y.
-- Overworld climate sampling supports constants, noise and shifted noise,
+- Climate sampling supports constants, noise and shifted noise,
   references, arithmetic, cache wrappers, gradients, ranges, clamps and
   nested splines. Named noise definitions use the same positional salts
   as the generator. Both the older `firstOctave` / `amplitudes` format
@@ -98,13 +102,24 @@ templates referenced by starting pools. It does not expand custom buildings.
   The latter supports `base_amplitude`, `amplitude_modifiers` and
   `normalize` (true, false or `"legacy"`), with up to 32 octaves.
   Both styles of density graphs work, including 26.3+ cache inputs,
-  per-axis gradients, `lerp`, `interval_select` and optional noise shifts.
+  per-axis gradients, `slice`, Euclidean `distance_to_point`, `lerp`,
+  `interval_select` and optional noise shifts. A slice uses a fresh cache.
+  The compiler limits the expanded graph, including the work inside slices.
   The graph is evaluated for a fresh world. Blending
   with previously generated chunks is outside this model. Floating-point
   rounding can affect points on biome boundaries, even when a pack
-  reproduces the vanilla noise router. Only the three
-  vanilla dimensions are addressable. Nether multi-noise uses the vanilla
-  two noise channels. The End supports its normal source or a fixed biome.
+  reproduces the vanilla noise router.
+- The Overworld, Nether and End can each supply a separate noise router
+  and a fixed or explicit multi-noise distribution. Without a custom router
+  Nether multi-noise uses vanilla temperature and humidity. The standard
+  End source samples erosion at each chunk center outside the main island.
+  A replacement End multi-noise source samples all six channels at the
+  requested position. Legacy noise settings support the built-in Nether
+  noise bindings and End island function. Additional legacy noise bindings
+  and extra dimensions are outside this model. Explicit Nether routers
+  quantize climate coordinates to 1/10,000 before comparing points. The
+  vanilla fast path in cubiomes compares raw floats, so a boundary point can
+  have a different nearest biome or become a tie.
 - Java 1.19 and later can query `random_spread` (linear and triangular) and
   `concentric_rings` sets. The engine checks frequency, exclusion zones and
   weighted retries before returning the winning structure. A structure ID
@@ -116,8 +131,8 @@ templates referenced by starting pools. It does not expand custom buildings.
   `isViableDataPackStructurePos` for the biome check and
   `getDataPackStrongholds` for vanilla ring positions in a rectangle.
   From 1.19.3 on, the sampler searches only the candidates within reach
-  of the rectangle, caching their adjusted positions for the current seed. Overridden sets only
-  appear in the data pack results. Nested tag changes propagate to
+  of the rectangle, caching their adjusted positions for the current seed.
+  Overridden sets only appear in the data pack results. Nested tag changes propagate to
   vanilla structure tags. For example, replacing `#minecraft:is_beach`
   changes beached shipwrecks and buried treasure. For a specific ring
   index, use `getDataPackStronghold`. A zero result skips that individual

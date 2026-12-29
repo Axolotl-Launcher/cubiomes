@@ -272,8 +272,8 @@ unsigned getDataPackStructureDims(const DataPack *dp, int index)
 int isDataPackStructureEstimated(const DataPack *dp, int index)
 {
     if (index < 0 || index >= getDataPackStructureCount(dp)) return 0;
-    const Start *s = &dp->structures->types[index].start;
-    return s->estimated || (s->project && (dp->warnings & DP_TERRAIN));
+    const Structure *s = dp->structures->types + index;
+    return s->start.estimated || (s->start.project && (s->dims & dp->terrain));
 }
 
 static int selectStart(DataPack *dp, const StructureSet *set, Pos at)

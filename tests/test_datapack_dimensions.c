@@ -1,0 +1,147 @@
+#include "testing.h"
+#include "../datapack.h"
+
+#define POINT(NAME,T) "{\"biome\":\"" NAME "\",\"parameters\":{\"temperature\":" #T \
+    ",\"humidity\":0,\"continentalness\":0,\"erosion\":0,\"depth\":0,\"weirdness\":0,\"offset\":0}}"
+#define SOURCE "{\"type\":\"multi_noise\",\"biomes\":[" \
+    POINT("demo:cold",-0.5) "," POINT("demo:warm",0.5) "]}"
+#define DIMENSION(NAME) "\"data/minecraft/dimension/" NAME ".json\":{\"generator\":{" \
+    "\"type\":\"minecraft:noise\",\"biome_source\":" SOURCE "}}"
+#define NOISE(NAME) "\"data/minecraft/worldgen/noise_settings/" NAME ".json\":"
+#define ROUTER(NAME) NOISE(NAME) "{\"noise_router\":"
+#define BIOMES "\"data/demo/worldgen/biome/cold.json\":{\"effects\":{\"grass_color\":1}}," \
+    "\"data/demo/worldgen/biome/warm.json\":{}"
+#define COLORS "\"data/c/worldgen/biome_colors.json\":"
+#define CHANNELS(R,G,B) "{\"r\":" #R ",\"g\":" #G ",\"b\":" #B "}"
+#define PACK(DATA) "{\"packs\":[{" DATA "}]}"
+#define DENSITY(NAME) "\"data/demo/worldgen/density_function/" NAME ".json\":"
+
+static DataPack *load(const char *json)
+{
+    char error[256];
+    DataPack *dp = loadDataPack(MC_26_4, 0, json, error, sizeof(error));
+    if (!dp) fprintf(stderr, "Could not load dimensions: %s\n", error);
+    return dp;
+}
+
+static int test_positions(void)
+{
+    // Shared references must be evaluated at the actual block position of
+    // each slice. Both axes use deliberately non-quart slice coordinates.
+    DataPack *dp = load(PACK(BIOMES "," DIMENSION("the_nether") "," DIMENSION("the_end") ","
+        COLORS "{\"demo:cold\":" CHANNELS(7,8,9) ",\"demo:warm\":" CHANNELS(4,5,6) "},"
+        DENSITY("height") "\"minecraft:y\","
+        ROUTER("nether") "{\"temperature\":{\"type\":\"sub\",\"left\":\"demo:height\","
+        "\"right\":{\"type\":\"slice\",\"axis\":\"y\",\"coordinate\":65,\"input\":\"demo:height\"}}}},"
+        ROUTER("end") "{\"temperature\":{\"type\":\"sub\",\"left\":2,\"right\":{\"type\":\"slice\","
+        "\"axis\":\"y\",\"coordinate\":7,\"input\":{\"type\":\"distance_to_point\","
+        "\"metric\":\"euclidean\",\"point\":[0,7,0]}}}}}"
+        "},{" COLORS "{\"demo:cold\":" CHANNELS(1,2,3) "}"));
+    if (!dp) return 1;
+    int ret = 0;
+    ASSERT_EQ(ret, getDataPackWarnings(dp), 0u);
+    ASSERT_EQ(ret, hasDataPackBiomeSource(dp, DIM_OVERWORLD), 0);
+    ASSERT_TRUE(ret, hasDataPackBiomeSource(dp, DIM_NETHER));
+    ASSERT_TRUE(ret, hasDataPackBiomeSource(dp, DIM_END));
+    for (int seed = -1; seed <= 1; seed++) {
+        ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_NETHER, seed));
+        int cold = getDataPackBiomeAt(dp, 4, 0, 16, 0);
+        int warm = getDataPackBiomeAt(dp, 4, 0, 17, 0);
+        uint32_t rgb = 0;
+        const char *name = getDataPackBiomeName(dp, cold, &rgb);
+        ASSERT_TRUE(ret, name && strcmp(name, "demo:cold") == 0);
+        ASSERT_EQ(ret, rgb, 0x010203u);
+        name = getDataPackBiomeName(dp, warm, &rgb);
+        ASSERT_TRUE(ret, name && strcmp(name, "demo:warm") == 0);
+        ASSERT_EQ(ret, rgb, 0x040506u);
+        ASSERT_EQ(ret, getDataPackBiomeDims(dp, cold), 5u);
+        ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_END, seed));
+        ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 0, 12, 0), warm);
+        ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, -1, 12, 0), cold);
+        ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 0, 12, 1), cold);
+    }
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_default_sources(void)
+{
+    // Named vanilla presets can use replacement climate functions without
+    // declaring a new list of biomes.
+    DataPack *dp = load(PACK(ROUTER("nether") "{\"temperature\":0.4,\"vegetation\":0}},"
+        ROUTER("end") "{\"erosion\":{\"type\":\"gradient\",\"axis\":\"x\","
+        "\"from_coordinate\":-100,\"from_value\":-0.5,\"to_coordinate\":100,\"to_value\":0.5}}}"));
+    if (!dp) return 1;
+    int ret = 0;
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_NETHER, 1));
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 1, -234, 55, 332), crimson_forest);
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_END, 1));
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 256, 16, 0), the_end);
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 260, 16, 0), end_highlands);
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, -260, 16, 0), small_end_islands);
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 0, 16, 350), end_midlands);
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, -8, 16, 350), end_barrens);
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_noise_bindings(void)
+{
+    // The same named noise has a legacy Nether binding and a regular End
+    // binding. Switching dimensions and reseeding must not mix these streams.
+    DataPack *dp = load(PACK(BIOMES "," DIMENSION("the_nether") "," DIMENSION("the_end") ","
+        DENSITY("heat") "{\"type\":\"noise\",\"noise\":\"temperature\",\"xz_scale\":0.25,\"y_scale\":0},"
+        NOISE("nether") "{\"legacy_random_source\":true,\"noise_router\":{\"temperature\":\"demo:heat\"}},"
+        ROUTER("end") "{\"temperature\":\"demo:heat\",\"erosion\":0,\"vegetation\":"
+        "{\"type\":\"noise\",\"noise\":\"vegetation\",\"xz_scale\":1500,\"y_scale\":64}}}"));
+    if (!dp) return 1;
+    int ret = 0, mismatches = 0, compared = 0;
+    Generator g;
+    setupGenerator(&g, MC_26_4, 0);
+    for (int seed = -1; seed <= 1; seed++) {
+        for (int dim = -1; dim <= 1; dim += 2) {
+            applySeed(&g, dim == DIM_NETHER ? DIM_NETHER : DIM_OVERWORLD, seed);
+            ASSERT_TRUE(ret, applyDataPackSeed(dp, dim, seed));
+            for (int i = -64; i <= 64; i++) {
+                const DoublePerlinNoise *noise = dim == DIM_NETHER ?
+                    &g.nn.temperature : &g.bn.climate[NP_TEMPERATURE];
+                int x = 101 * i, z = 179 * i;
+                double heat = sampleDoublePerlin(noise, x, 0, z);
+                if (heat < 0.0002 && heat > -0.0002) continue;
+                int id = getDataPackBiomeAt(dp, 4, x, 16, z);
+                const char *actual = getDataPackBiomeName(dp, id, NULL);
+                mismatches += !actual || strcmp(actual, heat < 0 ? "demo:cold" : "demo:warm");
+                compared++;
+            }
+            ASSERT_TRUE(ret, getDataPackBiomeAt(dp, 4, -7499999, 160, 7499999) != none);
+        }
+    }
+    ASSERT_TRUE(ret, compared > 750);
+    ASSERT_EQ(ret, mismatches, 0);
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_work_limit(void)
+{
+    char json[8192], error[256];
+    int n = snprintf(json, sizeof(json), "{\"packs\":[{" DENSITY("f0") "1,");
+    for (int i = 1; i <= 16; i++) {
+        n += snprintf(json+n, sizeof(json)-n, DENSITY("f%d")
+            "{\"type\":\"add\",\"left\":{\"type\":\"slice\",\"axis\":\"x\","
+            "\"coordinate\":0,\"input\":\"demo:f%d\"},\"right\":{\"type\":\"slice\","
+            "\"axis\":\"x\",\"coordinate\":1,\"input\":\"demo:f%d\"}},", i, i-1, i-1);
+    }
+    snprintf(json+n, sizeof(json)-n, ROUTER("overworld") "{\"temperature\":\"demo:f16\"}}}]}");
+    DataPack *dp = loadDataPack(MC_26_4, 0, json, error, sizeof(error));
+    int ret = 0;
+    ASSERT_TRUE(ret, !dp && strstr(error, "sampling limit"));
+    freeDataPack(dp);
+    return ret;
+}
+
+int main(void)
+{
+    return (test_positions() + test_default_sources() +
+        test_noise_bindings() + test_work_limit()) != 0;
+}
