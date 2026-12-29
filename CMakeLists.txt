@@ -157,6 +157,7 @@ set(HEADERS
 )
 set(SOURCES
 	datapack/registry.c
+	datapack/format.c
 	datapack/biomes.c
 	datapack/noise.c
 	datapack/climate.c

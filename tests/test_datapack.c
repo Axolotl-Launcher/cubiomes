@@ -1,5 +1,7 @@
 #include "testing.h"
 #include "../datapack.h"
+#include "../loot/cjson/cJSON.h"
+#include <string.h>
 #include "../finders.h"
 #include "../features/jigsaw.h"
 #include <stdlib.h>
@@ -327,9 +329,54 @@ static int invalid(const char *json, const char *part)
     return 1;
 }
 
+static int test_resource_layout(void)
+{
+    int ret = 0;
+    ASSERT_TRUE(ret, !getDataPackTemplateDirectory(MC_1_17));
+    ASSERT_TRUE(ret, !strcmp(getDataPackTemplateDirectory(MC_1_20), "structures"));
+    ASSERT_TRUE(ret, !strcmp(getDataPackTemplateDirectory(MC_1_21_1), "structure"));
+    static const struct { int release, expected; const char *json; } cases[] = {
+        {12000, 0, "{\"formats\":15}"},
+        {12002, 1, "{\"formats\":18}"},
+        {12003, 0, "{\"formats\":18}"},
+        {12006, 1, "{\"formats\":[41,48]}"},
+        {12101, 1, "{\"formats\":[41,48]}"},
+        {12101, 1, "{\"formats\":{\"min_inclusive\":48,\"max_inclusive\":57}}"},
+        {12103, 1, "{\"formats\":{\"min_inclusive\":48,\"max_inclusive\":57}}"},
+        {12106, 0, "{\"formats\":81}"},
+        {12107, 1, "{\"formats\":81}"},
+        {12111, 1, "{\"formats\":[48,94]}"},
+        {12109, 1, "{\"min_format\":[88],\"max_format\":[88]}"},
+        {12111, 1, "{\"min_format\":[94],\"max_format\":[94]}"},
+        {12111, 0, "{\"min_format\":88,\"max_format\":[94,0]}"},
+        {12111, -1, "{\"min_format\":[],\"max_format\":[94]}"},
+        {12111, -1, "{\"min_format\":[94,0,0],\"max_format\":[94]}"},
+        {260100, 0, "{\"min_format\":[107,1],\"max_format\":129}"},
+        {260200, 1, "{\"min_format\":[107,1],\"max_format\":129}"},
+        {260300, 1, "{\"min_format\":121,\"max_format\":[121,0]}"},
+        {260400, 1, "{\"min_format\":[107,1],\"max_format\":129}"},
+        {260400, 0, "{\"min_format\":[129,1],\"max_format\":130}"},
+        {12106, 1, "{\"formats\":80,\"min_format\":90,\"max_format\":120}"},
+        {12109, 0, "{\"formats\":88,\"min_format\":90,\"max_format\":120}"},
+        {260400, -1, "{\"min_format\":129}"},
+        {260400, -1, "{\"formats\":[130,129]}"},
+        {260400, -1, "{\"formats\":[129]}"},
+        {260400, -1, "{\"min_format\":[129,-1],\"max_format\":130}"},
+        {260400, -1, "{\"min_format\":1.5,\"max_format\":130}"}
+    };
+    for (size_t i = 0; i < sizeof(cases)/sizeof(*cases); ++i) {
+        cJSON *entry = cJSON_Parse(cases[i].json);
+        ASSERT_TRUE(ret, entry != NULL);
+        ASSERT_EQ(ret, isDataPackOverlayActive(cases[i].release, entry), cases[i].expected);
+        cJSON_Delete(entry);
+    }
+    return ret;
+}
+
 int main(void)
 {
     int ret = test_probe(0,0) + test_probe(1,0) + test_probe(0,1) + test_ordered_tags() + test_vanilla();
+    ret += test_resource_layout();
     ret += test_partial_router();
     ret += test_edges() + test_preset() + test_modern_climate() + test_default_parameters();
     ret += invalid("{}", "array");

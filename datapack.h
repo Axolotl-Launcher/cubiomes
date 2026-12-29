@@ -25,6 +25,16 @@ typedef struct DataPackStart {
     int structure;        ///< Index into the profile's structure registry.
 } DataPackStart;
 
+/// Template directory name without a trailing slash for an MCVersion.
+/// Returns a static string, or NULL for an unsupported generator.
+const char *getDataPackTemplateDirectory(int mc);
+
+/// Test one pack.mcmeta overlays.entries element before reading its files.
+/// The Java release code is major*10000 + minor*100 + patch, not MCVersion.
+/// Returns 1 for active, 0 for inactive and -1 for malformed bounds.
+/// Never opens a path. The host must validate the directory separately.
+int isDataPackOverlayActive(int release, const struct cJSON *entry);
+
 /// Compile an ordered resource snapshot for Java 1.18+ (structures 1.19+).
 /// See docs/datapacks.md for the format. The input may be released on return.
 /// On failure returns NULL and writes a diagnostic if errorSize is nonzero.
