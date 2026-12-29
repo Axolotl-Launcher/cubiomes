@@ -40,7 +40,14 @@ static const struct {
     {End_City, "end_city", NULL, 0},
     {Trail_Ruins, "trail_ruins", NULL, 0},
     {Trial_Chambers, "trial_chambers", NULL, 0},
-    {Stronghold, "stronghold", NULL, 0}
+    {Stronghold, "stronghold", NULL, 0},
+#define CAMP(id) {Abandoned_Camp, "abandoned_camp_" #id, NULL, id}
+    CAMP(bamboo_jungle), CAMP(birch_forest), CAMP(cherry_grove), CAMP(dappled_forest),
+    CAMP(flower_forest), CAMP(forest), CAMP(meadow), CAMP(old_growth_birch_forest),
+    CAMP(old_growth_pine_taiga), CAMP(old_growth_spruce_taiga), CAMP(pale_garden),
+    CAMP(savanna), CAMP(snowy_taiga), CAMP(sparse_jungle), CAMP(swamp), CAMP(taiga),
+    CAMP(windswept_forest), CAMP(wooded_badlands)
+#undef CAMP
 };
 #define N_TYPES (sizeof(vanillaTypes) / sizeof(*vanillaTypes))
 
@@ -100,6 +107,19 @@ static int definition(Builder *b, Structure *s, const Resource *r)
     return 1;
 }
 
+// Runtime codecs can reject a selected structure or consume arbitrary RNG.
+// Suppress the whole affected set instead of biasing its remaining weights.
+static int runtimeType(const cJSON *v)
+{
+    const char *type = string(field(v, "type"));
+    return type && strchr(type, ':') && strncmp(type, "minecraft:", 10);
+}
+
+static int requiresCode(const Resource *r)
+{
+    return r && (runtimeType(r->json) || runtimeType(field(r->json, "start_height")));
+}
+
 static int vanillaRules(Builder *b)
 {
     DataPack *dp = b->pack;
@@ -114,11 +134,17 @@ static int vanillaRules(Builder *b)
         int type = vanillaTypes[i].type;
         const char *name = vanillaTypes[i].name;
         const Resource *r = dpGet(b, DP_REG_STRUCTURE, name);
+        if (requiresCode(r)) {
+            ss->replaced[type] = 1;
+            dp->warnings |= DP_PLACEMENT;
+            continue;
+        }
         if (r) {
             ss->modified[type] = 1;
             if (!definition(b, s, r)) return 0;
             continue;
         }
+        if (type == Abandoned_Camp && dp->mc < MC_26_3) continue;
         char id[DP_ID], tag[DP_ID];
         snprintf(id, sizeof(id), "minecraft:%s", name);
         char *copy = dpAlloc(b, strlen(id)+1, 1);
@@ -128,6 +154,7 @@ static int vanillaRules(Builder *b)
         if (!dpResolveTag(b, tag, &s->biomes, &ss->modified[type])) return 0;
         s->dims = dimensions(dp, &s->biomes);
         if (!dpStart(b, &s->start, NULL, type, vanillaTypes[i].variant)) return 0;
+        if (s->start.roots) ss->modified[type] = 1;
     }
     if (ss->replaced[Village]) ss->modified[Outpost] = 1;
     StructureConfig config;
@@ -157,8 +184,9 @@ static int structure(Builder *b, const char *name, int *index)
     Structure *s = ss->types + *index;
     if (r) return definition(b, s, r);
     for (size_t i = 0; i < N_TYPES; i++) {
-        if (vanilla(name, vanillaTypes[i].name)) {
+        if (vanilla(name, vanillaTypes[i].name) && ss->vanilla[i].id) {
             *s = ss->vanilla[i];
+            if (s->start.estimated) b->pack->warnings |= DP_START;
             return 1;
         }
     }
@@ -182,6 +210,13 @@ static int structureSet(Builder *b, Resource *r, StructureSet *set)
     if (!cJSON_IsArray(entries) || n > DP_SET_SIZE)
         return dpFail(b, "Invalid structure set", r->name);
     if (!n) return 1;
+    cJSON_ArrayForEach(v, entries) {
+        const char *id = string(field(v, "structure"));
+        if (requiresCode(dpGet(b, DP_REG_STRUCTURE, id))) {
+            b->pack->warnings |= DP_PLACEMENT;
+            return 1;
+        }
+    }
     set->choices = dpAlloc(b, n, sizeof(*set->choices));
     if (!set->choices) return 0;
     cJSON_ArrayForEach(v, entries) {
@@ -328,7 +363,7 @@ int isViableDataPackStructurePos(DataPack *dp, int type, int x, int z)
         if (dpAccept(dp, &ss->vanilla[i], x & ~15, z & ~15)) return 1;
     }
     if (known) return 0;
-    if (type == Abandoned_Camp || type == Desert_Well) {
+    if (type == Desert_Well) {
         int biome = getDataPackBiomeAt(dp, 4, x>>2, 16, z>>2);
         return biomeExists(dp->mc, biome) && isViableFeatureBiome(dp->mc, type, biome);
     }

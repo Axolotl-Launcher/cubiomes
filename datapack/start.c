@@ -1,6 +1,8 @@
 #include "structures.h"
 #include "../features/layout_internal.h"
+#include "../util.h"
 #include <limits.h>
+#include <stdio.h>
 
 static const struct {
     const char *pool;
@@ -92,16 +94,53 @@ static int pool(Builder *b, Start *s, const Resource *r, const char *anchor)
     return 1;
 }
 
+static int jigsawType(int type)
+{
+    return type == Village || type == Outpost || type == Ancient_City ||
+        type == Trial_Chambers || type == Trail_Ruins || type == Bastion;
+}
+
+static int defaultStart(Builder *b, Start *s, int type, int variant)
+{
+    s->type = type;
+    s->village = variant;
+    s->project = type == Trail_Ruins || type == Village || type == Outpost || type == Abandoned_Camp;
+    s->minY = type == Trail_Ruins ? -15 : type == Ancient_City ? -27 : type == Bastion ? 33 : 0;
+    if (type == Trial_Chambers) {
+        s->uniform = 1;
+        s->minY = -40;
+        s->maxY = -20;
+    }
+    // Overriding a vanilla pool does not require also replacing its structure.
+    Resource *r = NULL;
+    if (type == Abandoned_Camp) {
+        char id[DP_ID];
+        const char *name = biome2str(b->pack->mc, variant);
+        if (!name) return dpFail(b, "Unknown abandoned camp variant", NULL);
+        snprintf(id, sizeof(id), "abandoned_camp/tent/%s", name);
+        r = dpGet(b, DP_REG_POOL, id);
+    } else if (jigsawType(type)) {
+        for (size_t i = 0; i < sizeof(builtinPools)/sizeof(*builtinPools); i++) {
+            if (builtinPools[i].type == type && builtinPools[i].village == variant) {
+                r = dpGet(b, DP_REG_POOL, builtinPools[i].pool);
+                break;
+            }
+        }
+    } else {
+        s->estimated = 1;
+    }
+    if (!r) return 1;
+    s->type = 0;
+    return pool(b, s, r, type == Ancient_City ? "minecraft:city_anchor" : NULL);
+}
+
 int dpStart(Builder *b, Start *s, const cJSON *def, int type, int variant)
 {
-    if (!def || !typeIs(def, "jigsaw")) {
+    if (!def) return defaultStart(b, s, type, variant);
+    if (!typeIs(def, "jigsaw")) {
         if (type < 0) return dpFail(b, "Unsupported structure type", string(field(def, "type")));
-        s->type = type;
-        s->estimated = def != NULL;
-        s->village = variant;
-        s->project = type == Trail_Ruins || type == Village || type == Outpost;
-        s->minY = type == Trail_Ruins ? -15 : type == Ancient_City ? -27 : type == Bastion ? 33 : 0;
-        return 1;
+        s->estimated = 1;
+        return defaultStart(b, s, type, variant);
     }
     const cJSON *v = field(def, "start_height");
     if (typeIs(v, "constant")) v = field(v, "value");
@@ -127,6 +166,15 @@ int dpStart(Builder *b, Start *s, const cJSON *def, int type, int variant)
     Resource *r = dpGet(b, DP_REG_POOL, name);
     if (r) return pool(b, s, r, anchor);
     if (!name) return dpFail(b, "Missing start pool", NULL);
+    if (b->pack->mc >= MC_26_3 && !anchor) {
+        const char *id = !strncmp(name, "minecraft:", 10) ? name+10 : name;
+        const char *prefix = "abandoned_camp/tent/";
+        if (!strncmp(id, prefix, strlen(prefix)) && isViableFeatureBiome(b->pack->mc,
+                Abandoned_Camp, dpBiomeId(b->pack, id+strlen(prefix)))) {
+            s->type = Abandoned_Camp;
+            return 1;
+        }
+    }
     for (size_t i = 0; i < sizeof(builtinPools)/sizeof(*builtinPools); i++) {
         if (!vanilla(name, builtinPools[i].pool)) continue;
         int t = builtinPools[i].type;
@@ -150,10 +198,12 @@ static int surface(void *context, int x, int z)
     return dpHeight(context, x, z);
 }
 
-static int jigsawType(int type)
+static void footprint(Pos3 *pos, int x, int z, int rot, int width, int depth, Pos3 anchor)
 {
-    return type == Village || type == Outpost || type == Ancient_City ||
-        type == Trial_Chambers || type == Trail_Ruins || type == Bastion;
+    Pos3 end = rotate(width-1, 0, depth-1, rot);
+    Pos3 delta = rotate(anchor.x, 0, anchor.z, rot);
+    pos->x = (2 * (x - delta.x) + end.x) / 2;
+    pos->z = (2 * (z - delta.z) + end.z) / 2;
 }
 
 static int center(DataPack *dp, const Start *s, int x, int z, Pos3 *pos)
@@ -171,24 +221,26 @@ static int center(DataPack *dp, const Start *s, int x, int z, Pos3 *pos)
             if (project) y += pos->y;
             project = 0;
         }
-    } else if (s->type) {
+    } else if (s->type && s->type != Abandoned_Camp) {
         // Vanilla non-jigsaw structures use their standard surface slice.
         return 1;
     } else {
         uint64_t rng = chunkGenerateRnd(seed, x >> 4, z >> 4);
         if (s->uniform) y += nextInt(&rng, s->maxY - s->minY + 1);
-        if (s->roots) {
+        if (s->type == Abandoned_Camp) {
+            // All 18 tent pools use the same footprints. Entries 3 and 8
+            // are six blocks wide, the remaining eight are square.
+            int rot = nextInt(&rng, 4), choice = nextInt(&rng, 10);
+            int width = choice == 2 || choice == 7 ? 6 : 8;
+            footprint(pos, x, z, rot, width, 8, (Pos3){0});
+        } else if (s->roots) {
             if (!s->count) return 0;
             int rot = nextInt(&rng, 4), draw = nextInt(&rng, s->total);
             const Root *r = s->roots;
             while (draw >= r->weight) draw -= (r++)->weight;
             if (r->empty) return 0;
-            if (!r->estimated) {
-                Pos3 end = rotate(r->x-1, 0, r->z-1, rot);
-                Pos3 delta = rotate(r->anchor.x, 0, r->anchor.z, rot);
-                pos->x = (2 * (x - delta.x) + end.x) / 2;
-                pos->z = (2 * (z - delta.z) + end.z) / 2;
-            }
+            if (!r->estimated)
+                footprint(pos, x, z, rot, r->x, r->z, r->anchor);
         }
     }
     if (project && dp->generator.dim == DIM_OVERWORLD) {

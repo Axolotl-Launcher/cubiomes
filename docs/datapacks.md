@@ -124,7 +124,9 @@ templates referenced by starting pools. It does not expand custom buildings.
 - Jigsaw starts support absolute and uniform heights, rotated single and
   legacy single templates, empty elements, named anchors and Overworld
   `WORLD_SURFACE_WG` projection. Known vanilla pools use the versioned
-  jigsaw tables. Custom terrain, ocean-floor projection, unrecognized
+  jigsaw tables. Profiles also resolve the 26.3+ abandoned camp tent
+  variants and start pool replacements on otherwise unchanged structures.
+  Custom terrain, ocean-floor projection, unrecognized
   templates, duplicate named anchors and non-jigsaw generation checks may
   move or invalidate a start. Variant-specific vanilla terrain tests,
   feature decoration, loot and spawn calculations retain their vanilla scope.
@@ -132,7 +134,10 @@ templates referenced by starting pools. It does not expand custom buildings.
 Check `getDataPackWarnings` after compilation. `DP_TERRAIN` keeps vanilla
 heights when terrain settings change. `DP_START` indicates estimated anchors.
 Use `isDataPackStructureEstimated` for individual data pack entries.
-`DP_PLACEMENT` indicates skipped placement types. `DP_BIOME_TAG` reports
+`DP_PLACEMENT` indicates skipped sets. If a structure or height provider
+requires a custom runtime codec, the whole weighted set is skipped. Removing
+only one candidate would change the remaining draws. Other independent sets
+remain available. `DP_BIOME_TAG` reports
 unavailable required members. `DP_DIMENSION` and `DP_INACTIVE` report extra
 dimensions and unplaced biome definitions. An unsupported active climate
 graph, invalid weights or a circular reference fails compilation with a

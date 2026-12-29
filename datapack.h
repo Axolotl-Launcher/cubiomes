@@ -14,7 +14,7 @@ struct cJSON;
 enum DataPackWarnings {
     DP_TERRAIN = 1,       ///< Modified terrain, vanilla surface heights.
     DP_START = 2,         ///< Some start pieces use an estimated biome anchor.
-    DP_PLACEMENT = 4,     ///< Unsupported placements were skipped.
+    DP_PLACEMENT = 4,     ///< Sets with unsupported placement or runtime codecs were skipped.
     DP_BIOME_TAG = 8,     ///< Unavailable required tag or biome members.
     DP_DIMENSION = 16,    ///< Additional dimensions are not mapped.
     DP_INACTIVE = 32,     ///< A biome definition has no active distribution.

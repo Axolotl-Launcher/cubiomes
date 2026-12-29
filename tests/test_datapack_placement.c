@@ -168,9 +168,53 @@ static int test_inherited_tags(void)
     return ret;
 }
 
+static int test_vanilla_pools(void)
+{
+    DataPack *dp = profile("{\"packs\":[{"
+        "\"data/minecraft/worldgen/template_pool/trail_ruins/tower.json\":{\"elements\":["
+        "{\"weight\":1,\"element\":{\"element_type\":\"minecraft:empty_pool_element\"}}]}}]}", 1);
+    if (!dp) return 1;
+    int ret = 0;
+    ASSERT_EQ(ret, getDataPackWarnings(dp), 0u);
+    // This vanilla start is normally viable for seed 12345.
+    ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Trail_Ruins, 1328, 336), 0);
+    freeDataPack(dp);
+
+    dp = profile("{\"packs\":[{\"data/minecraft/worldgen/structure_set/abandoned_camp.json\":"
+        "{\"placement\":{" SPREAD "},\"structures\":["
+        "{\"structure\":\"minecraft:abandoned_camp_forest\",\"weight\":1}]},"
+        "\"data/minecraft/dimension/overworld.json\":{\"generator\":{\"type\":\"noise\","
+        "\"biome_source\":{\"type\":\"fixed\",\"biome\":\"forest\"}}}}]}", 1);
+    if (!dp) return 1;
+    ASSERT_EQ(ret, getDataPackWarnings(dp), 0u);
+    ASSERT_EQ(ret, getDataPackStructureCount(dp), 1);
+    ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Abandoned_Camp, 0, 0), 0);
+    ASSERT_EQ(ret, getDataPackStarts(dp, -256, -256, 255, 255, -1, NULL, 0), 16);
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_mixed_codecs(void)
+{
+    const char *json = "{\"packs\":[{" FIXED "," ENTRY("one","plains") "," POOL ","
+        "\"data/p/worldgen/structure/two.json\":{\"type\":\"example:runtime_only\","
+        "\"biomes\":\"plains\"}," SELECT("mixed", SPREAD) ","
+        "\"data/p/worldgen/structure_set/standard.json\":{\"placement\":{" SPREAD "},"
+        "\"structures\":[{\"structure\":\"p:one\",\"weight\":1}]}}]}";
+    DataPack *dp = profile(json, 1);
+    if (!dp) return 1;
+    int ret = 0;
+    ASSERT_EQ(ret, getDataPackWarnings(dp), (unsigned)DP_PLACEMENT);
+    ASSERT_EQ(ret, getDataPackStructureCount(dp), 1);
+    ASSERT_EQ(ret, getDataPackStarts(dp, -256, -256, 255, 255, -1, NULL, 0), 16);
+    freeDataPack(dp);
+    return ret;
+}
+
 int main(void)
 {
     int ret = test_weighted(0,0) + test_weighted(1,0) + test_weighted(0,1);
     ret += test_exclusion() + test_rings() + test_vanilla_tags() + test_inherited_tags();
+    ret += test_vanilla_pools() + test_mixed_codecs();
     return ret != 0;
 }
