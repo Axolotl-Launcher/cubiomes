@@ -37,11 +37,13 @@ Below is a list of all the major features in this library:
     profession buildings, cages, brushable loot, containers, vaults and spawners.
   - [Woodland mansions](docs/mansion.md) (1.11+), including floor plans,
     reflected templates, secret rooms, fixed treasure and chest loot.
+  - [Ocean monuments](docs/monument.md) (1.8+), including connected rooms,
+    gold, elder guardians and sponge locations (individual blocks from 1.13).
   - Fortress generation (1.0+).
   - End city generation (1.9+).
   - Ocean ruin generation (1.13+).
   - Abandoned camp generation (26.3+).
-- Structure loot generation (1.13+, excluding the above list): Buried Treasures, Desert Pyramids, Igloos, Jungle Temples, Pillager Outposts, Ruined Portals (OW/NE) and Shipwrecks.
+- Structure loot generation (1.13+, excluding the above list): Buried Treasures, Desert Pyramids, Igloos, Jungle Temples, Ruined Portals (OW/NE) and Shipwrecks.
 - Arbitrary loot table support, including support for [random sequences](https://minecraft.wiki/w/Random_sequence_format).
 - Fast Xoroshiro128++ state advancement.
 

@@ -60,6 +60,11 @@ static int test_layout(void)
         StructureVariant sv;
         ASSERT_NONZERO(ret, getVariant(&sv, Mansion, mc, seed, x, z, -1));
         ASSERT_EQ(ret, getStructureSaltConfig(Mansion, mc, -1, &salt), mc >= MC_1_13);
+        if (mc >= MC_1_13) {
+            ASSERT_EQ(ret, salt.generationStep, mc < MC_1_16_1 ? 3 : 4);
+            ASSERT_EQ(ret, salt.decoratorIndex, mc < MC_1_16_1 ? 7 :
+                    mc < MC_1_19_4 ? 1 : mc < MC_26_3 ? 5 : 23);
+        }
         JigsawOptions opts = {.height = flat, .data = &height};
         int n = height ? getMansionPieces(pieces, LENGTH(pieces), salt, mc, seed, x, z, &opts)
                        : getStructurePieces(pieces, LENGTH(pieces), Mansion, salt, &sv, mc, seed, x, z);

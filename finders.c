@@ -6,6 +6,7 @@
 #include "features/fortress.h"
 #include "features/jigsaw.h"
 #include "features/mansion.h"
+#include "features/monument.h"
 #include "features/mineshaft.h"
 #include "features/ocean_ruin.h"
 #include "features/stronghold.h"
@@ -453,8 +454,15 @@ int getStructureSaltConfig(int structureType, int mc, int biome, StructureSaltCo
         *ssconf = (StructureSaltConfig){3, 3};
         return mc >= MC_1_20;
     case Mansion:
+        // Through 1.15 the per-biome surface list puts the monument and
+        // mansion after the shipwreck. Later versions use registry order.
         *ssconf = (StructureSaltConfig){mc < MC_1_16_1 ? 3 : 4,
-                mc < MC_1_19_4 ? 1 : mc < MC_26_3 ? 5 : 23};
+                mc < MC_1_16_1 ? 7 : mc < MC_1_19_4 ? 1 : mc < MC_26_3 ? 5 : 23};
+        return mc >= MC_1_13;
+    case Monument:
+        *ssconf = (StructureSaltConfig){mc < MC_1_16_1 ? 3 : 4,
+                mc < MC_1_16_1 ? 6 : mc < MC_1_19_2 ? 8 :
+                mc < MC_1_19_4 ? 9 : mc < MC_26_3 ? 6 : 24};
         return mc >= MC_1_13;
     case Village: {
         if (mc < MC_1_14 || !isViableFeatureBiome(mc, Village, biome))
@@ -2937,9 +2945,12 @@ int getVariant(StructureVariant *r, int structType, int mc, uint64_t seed,
         r->rotation = nextInt(&rng, 4);
         return mc >= MC_1_11;
     case Monument:
-        r->x = r->z = -29;
+        r->x = r->z = mc < MC_1_13 ? -21 : -29;
+        r->y = 39;
         r->sx = r->sz = 58;
-        return 1;
+        r->sy = 23;
+        r->rotation = nextInt(&rng, 4);
+        return mc >= MC_1_8;
 
     case Igloo:
         if (mc <= MC_1_12)
@@ -3126,6 +3137,8 @@ int getStructurePieces(Piece *list, int n, int stype, StructureSaltConfig ssconf
     switch (stype) {
     case Mansion:
         return getMansionPieces(list, n, ssconf, mc, seed, posX, posZ, NULL);
+    case Monument:
+        return getMonumentPieces(list, n, ssconf, mc, seed, posX, posZ, NULL);
     case Village:
     case Ancient_City:
     case Trail_Ruins:
