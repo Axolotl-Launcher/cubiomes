@@ -157,6 +157,11 @@ static int vanillaRules(Builder *b)
         if (s->start.roots) ss->modified[type] = 1;
     }
     if (ss->replaced[Village]) ss->modified[Outpost] = 1;
+    // A change to either member affects the whole nether_complexes draw.
+    if (ss->replaced[Fortress] || ss->replaced[Bastion])
+        ss->replaced[Fortress] = ss->replaced[Bastion] = 1;
+    if (ss->modified[Fortress] || ss->modified[Bastion])
+        ss->modified[Fortress] = ss->modified[Bastion] = 1;
     StructureConfig config;
     if (getStructureConfig(Village, dp->mc, &config)) {
         ss->villages.vanilla = Village;
@@ -345,25 +350,63 @@ int getDataPackStarts(DataPack *dp, int x0, int z0, int x1, int z1,
     return ss->budget < 0 ? -1 : n;
 }
 
-int isViableDataPackStructurePos(DataPack *dp, int type, int x, int z)
+static int activeType(const DataPack *dp, int type)
 {
-    if (!dp || !dp->ready || !dpBounds(x, z) || type <= 0 || type >= FEATURE_NUM) return 0;
-    Structures *ss = dp->structures;
-    if (ss->replaced[type]) return 0;
-    Generator *g = &dp->generator;
-    if (!ss->modified[type] && !hasDataPackBiomeSource(dp, g->dim))
-        return isViableStructurePos(type, g, x, z, 0);
-    if (type == Outpost) {
-        ss->budget = 65536;
-        if (dpNearby(dp, &ss->villages, x>>4, z>>4, 10)) return 0;
-    }
+    return dp && dp->ready && type > 0 && type < FEATURE_NUM && !dp->structures->replaced[type];
+}
+
+int getDataPackStructurePos(const DataPack *dp, int type, int rx, int rz, Pos *out)
+{
+    if (!activeType(dp, type) || !out) return 0;
+    const Generator *g = &dp->generator;
+    // getStructurePos(Bastion) normally discards a fortress-first draw.
+    // A changed fortress biome filter can make a bastion win on the retry.
+    if (type == Bastion && (dp->structures->modified[type] || hasDataPackBiomeSource(dp, g->dim)))
+        type = Fortress;
+    return getStructurePos(type, dp->mc, g->seed, rx, rz, out);
+}
+
+int isViableDataPackFeatureBiome(const DataPack *dp, int type, int biome)
+{
+    if (!activeType(dp, type) || (unsigned)biome >= 256) return 0;
     int known = 0;
     for (size_t i = 0; i < N_TYPES; i++) {
         if (vanillaTypes[i].type != type) continue;
         known = 1;
-        if (dpAccept(dp, &ss->vanilla[i], x & ~15, z & ~15)) return 1;
+        if (hasBiome(&dp->structures->vanilla[i].biomes, biome)) return 1;
     }
-    if (known) return 0;
+    return !known && biomeExists(dp->mc, biome) && isViableFeatureBiome(dp->mc, type, biome);
+}
+
+static int variantAt(DataPack *dp, int type, int x, int z)
+{
+    int result = -1;
+    for (size_t i = 0; i < N_TYPES; i++) {
+        if (vanillaTypes[i].type != type) continue;
+        result = 0;
+        if (dpAccept(dp, &dp->structures->vanilla[i], x & ~15, z & ~15)) return 1;
+    }
+    return result;
+}
+
+int isViableDataPackStructurePos(DataPack *dp, int type, int x, int z)
+{
+    if (!activeType(dp, type) || !dpBounds(x, z)) return 0;
+    Structures *ss = dp->structures;
+    Generator *g = &dp->generator;
+    if (!ss->modified[type] && !hasDataPackBiomeSource(dp, g->dim))
+        return isViableStructurePos(type, g, x, z, 0);
+    if (type == Fortress || type == Bastion) {
+        uint64_t rng = chunkGenerateRnd(g->seed, x >> 4, z >> 4);
+        int first = nextInt(&rng, 5) < 2 ? Fortress : Bastion;
+        if (type != first && variantAt(dp, first, x, z) > 0) return 0;
+    }
+    if (type == Outpost) {
+        ss->budget = 65536;
+        if (dpNearby(dp, &ss->villages, x>>4, z>>4, 10)) return 0;
+    }
+    int accepted = variantAt(dp, type, x, z);
+    if (accepted >= 0) return accepted;
     if (type == Desert_Well) {
         int biome = getDataPackBiomeAt(dp, 4, x>>2, 16, z>>2);
         return biomeExists(dp->mc, biome) && isViableFeatureBiome(dp->mc, type, biome);

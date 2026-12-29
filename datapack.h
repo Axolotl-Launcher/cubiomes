@@ -77,9 +77,16 @@ int getDataPackStronghold(DataPack *pack, int index, int *x, int *z);
 /// getDataPackStarts, avoiding unrelated biome searches on Java 1.19.3+.
 int getDataPackStrongholds(DataPack *pack, int x0, int z0, int x1, int z1,
         Pos *out, int capacity);
-/// For vanilla candidates returned by getStructurePos. Suppresses sets
-/// replaced by the pack, and applies the active biome source and tags.
+/// Like getStructurePos for a seeded profile. Suppresses replaced vanilla
+/// sets and retains both possible Nether complex candidates for a retry.
+int getDataPackStructurePos(const DataPack *pack, int structureType, int regionX,
+        int regionZ, Pos *out);
+/// For candidates returned by getDataPackStructurePos. Applies the active
+/// biome source and tags, including weighted Nether complex selection.
 int isViableDataPackStructurePos(DataPack *pack, int structureType, int x, int z);
+/// Check a vanilla feature at an already sampled biome. Use this for
+/// terrain-dependent positions such as the actual Nether fossil anchor.
+int isViableDataPackFeatureBiome(const DataPack *pack, int structureType, int biome);
 
 #ifdef __cplusplus
 }

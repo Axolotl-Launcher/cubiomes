@@ -132,9 +132,14 @@ templates referenced by starting pools. It does not expand custom buildings.
   in an inclusive block rectangle. Its count can exceed the output
   capacity. A negative result indicates invalid arguments or a query over
   the work limit. Split large requests into tiles.
-- Keep the usual vanilla `getStructurePos` and terrain checks. Substitute
-  `isViableDataPackStructurePos` for the biome check and
-  `getDataPackStrongholds` for vanilla ring positions in a rectangle.
+- For vanilla structures on a seeded profile, pair `getDataPackStructurePos`
+  with `isViableDataPackStructurePos` and keep the usual terrain checks.
+  Both members of the Nether complex set can be candidates at the same
+  location. The second call selects at most one winner and allows a retry
+  when a tag change disqualifies the first draw. For Nether fossils, resolve
+  the terrain position first and use `isViableDataPackFeatureBiome` with
+  the biome at that exact position. Use `getDataPackStrongholds` for vanilla
+  ring positions in a rectangle.
   From 1.19.3 on, the sampler searches only the candidates within reach
   of the rectangle, caching their adjusted positions for the current seed.
   Overridden sets only appear in the data pack results. Nested tag changes propagate to

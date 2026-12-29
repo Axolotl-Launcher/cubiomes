@@ -213,6 +213,10 @@ static int center(DataPack *dp, const Start *s, int x, int z, Pos3 *pos)
             if (project) y += pos->y;
             project = 0;
         }
+    } else if (s->type == Fortress) {
+        // NetherFortressStructure tests the chunk origin at Y 64.
+        *pos = (Pos3){x, 64, z};
+        return 1;
     } else if (s->type && s->type != Abandoned_Camp) {
         // Vanilla non-jigsaw structures use their standard surface slice.
         return 1;

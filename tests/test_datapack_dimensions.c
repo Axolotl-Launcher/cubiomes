@@ -166,6 +166,51 @@ static int test_slices(void)
     return ret;
 }
 
+static int test_nether_selection(void)
+{
+#define WASTES "\"data/minecraft/dimension/the_nether.json\":{\"generator\":{\"type\":\"noise\"," \
+    "\"biome_source\":{\"type\":\"fixed\",\"biome\":\"nether_wastes\"}}}"
+#define EMPTY_TAG(ID) "\"data/minecraft/tags/worldgen/biome/has_structure/" ID ".json\":" \
+    "{\"replace\":true,\"values\":[]}"
+    const char *cases[] = {
+        PACK(WASTES),
+        PACK(WASTES "," EMPTY_TAG("nether_fortress")),
+        PACK(WASTES "," EMPTY_TAG("bastion_remnant")),
+    };
+    int ret = 0;
+    for (int i = 0; i < 3; i++) {
+        DataPack *dp = load(cases[i]);
+        if (!dp) return 1;
+        Pos p;
+        ASSERT_EQ(ret, getDataPackStructurePos(dp, Fortress, 0, 0, &p), 0);
+        ASSERT_NONZERO(ret, applyDataPackSeed(dp, DIM_NETHER, 12345));
+        for (int j = -16; j < 16; j++) {
+            Pos a, b;
+            // A fortress normally has weight 2 and a bastion has weight 3.
+            // With one empty tag the other member wins every failed draw.
+            int first = getStructurePos(Bastion, MC_26_4, 12345, j, -j, &p);
+            int bastion = i == 0 ? first : i == 1;
+            ASSERT_NONZERO(ret, getDataPackStructurePos(dp, Fortress, j, -j, &a));
+            ASSERT_NONZERO(ret, getDataPackStructurePos(dp, Bastion, j, -j, &b));
+            ASSERT_EQ(ret, a.x, b.x);
+            ASSERT_EQ(ret, a.z, b.z);
+            ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Fortress, a.x, a.z), !bastion);
+            ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Bastion, b.x, b.z), bastion);
+        }
+        freeDataPack(dp);
+    }
+    DataPack *dp = load(PACK(EMPTY_TAG("nether_fossil")));
+    if (!dp) return 1;
+    ASSERT_NONZERO(ret, applyDataPackSeed(dp, DIM_NETHER, 12345));
+    ASSERT_EQ(ret, isViableDataPackFeatureBiome(dp, Nether_Fossil, soul_sand_valley), 0);
+    ASSERT_EQ(ret, isViableDataPackFeatureBiome(dp, Nether_Fossil, none), 0);
+    ASSERT_EQ(ret, isViableDataPackFeatureBiome(dp, Bastion, soul_sand_valley), 1);
+    freeDataPack(dp);
+    return ret;
+#undef EMPTY_TAG
+#undef WASTES
+}
+
 static int test_work_limit(void)
 {
     char json[8192], error[256];
@@ -186,6 +231,6 @@ static int test_work_limit(void)
 
 int main(void)
 {
-    return (test_positions() + test_default_sources() +
+    return (test_positions() + test_default_sources() + test_nether_selection() +
         test_noise_bindings() + test_slices() + test_work_limit()) != 0;
 }
