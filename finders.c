@@ -448,6 +448,9 @@ int getStructureSaltConfig(int structureType, int mc, int biome, StructureSaltCo
     case Trial_Chambers:
         *ssconf = (StructureSaltConfig){3, 4};
         return mc >= MC_1_21_1;
+    case Trail_Ruins:
+        *ssconf = (StructureSaltConfig){3, 3};
+        return mc >= MC_1_20;
     case Village: {
         if (mc < MC_1_14 || !isViableFeatureBiome(mc, Village, biome))
             return 0;
@@ -2976,6 +2979,18 @@ int getVariant(StructureVariant *r, int structType, int mc, uint64_t seed,
         r->x = swStartPos.x;
         r->z = swStartPos.z;
         return 1;
+    case Trail_Ruins:
+        if (mc < MC_1_20)
+            return 0;
+        r->rotation = nextInt(&rng, 4);
+        r->start = 1 + nextInt(&rng, 5); // tower_1 through tower_5
+        r->sx = r->sz = r->start <= 2 ? 5 : 7;
+        r->sy = 13;
+        if (r->rotation == 1 || r->rotation == 2)
+            r->x = 1 - r->sx;
+        if (r->rotation == 2 || r->rotation == 3)
+            r->z = 1 - r->sz;
+        return 1;
     case Outpost:
         r->rotation = nextInt(&rng, 4); // NONE, CLOCKWISE_90, CLOCKWISE_180, COUNTERCLOCKWISE_90
         return 1;
@@ -3093,7 +3108,7 @@ int getLootTableCountForStructure(int structure, int mc) {
     case End_City: return 1;
     case End_Gateway: return 0;
     case End_Island: return 0;
-    case Trail_Ruins: return 0;
+    case Trail_Ruins: return mc >= MC_1_20 ? 2 : 0;
     case Trial_Chambers: return 13;
     case Abandoned_Camp: return 3;
     case Stronghold: return 3;
@@ -3110,6 +3125,7 @@ int getStructurePieces(Piece *list, int n, int stype, StructureSaltConfig ssconf
     switch (stype) {
     case Village:
     case Ancient_City:
+    case Trail_Ruins:
     case Trial_Chambers:
         return getJigsawPieces(list, n, stype, ssconf, sv, mc, seed, posX, posZ, NULL);
     case Desert_Pyramid: {
@@ -3202,26 +3218,21 @@ int getStructurePieces(Piece *list, int n, int stype, StructureSaltConfig ssconf
         return 1;
     }
     case Outpost: {
-        // TODO: simulate all pieces
-        Piece* p = list;
-        p->name = "pillager_outpost/watchtower";
-        p->pos = (Pos3) {minBlockX, 64, minBlockZ};
-        p->chestCount = 1;
-        p->lootTables[0] = "chests/pillager_outpost";
-        int chestPosX, chestPosZ;
-        switch (sv->rotation) {
-        case 0: chestPosX = p->pos.x + 10; chestPosZ = p->pos.z + 10; break; // 0
-        case 1: chestPosX = p->pos.x - 10; chestPosZ = p->pos.z + 10; break; // 90
-        case 2: chestPosX = p->pos.x - 10; chestPosZ = p->pos.z - 10; break; // 180
-        case 3: chestPosX = p->pos.x + 10; chestPosZ = p->pos.z - 10; break; // 270
-        default: UNREACHABLE();
+        if (n != 1 || !sv)
+            return getJigsawPieces(list, n, stype, ssconf, sv, mc, seed, posX, posZ, NULL);
+        // Preserve one-slot callers expecting the tower and its loot. The
+        // tower is one of the four children of the base plate.
+        if (!list)
+            return -1;
+        Piece first[5];
+        int count = getJigsawPieces(first, 5, stype, ssconf, sv, mc, seed, posX, posZ, NULL);
+        for (int i = 0; i < count; i++) {
+            if (first[i].chestCount) {
+                *list = first[i];
+                return 1;
+            }
         }
-        p->chestPoses[0] = (Pos) {chestPosX, chestPosZ};
-        uint64_t populationSeed = getPopulationSeed(mc, seed, chestPosX & ~15, chestPosZ & ~15);
-        RandomSource rnd = {.type = legacy ? JAVA_RANDOM : XOROSHIRO_J};
-        absSetSeed(&rnd, populationSeed + ssconf.decoratorIndex + 10000 * ssconf.generationStep);
-        p->lootSeeds[0] = absNextLong(&rnd);
-        return 1;
+        return count < 0 ? -1 : 0;
     }
     case Ocean_Ruin: return getOceanRuinLoot(list, n, ssconf, sv, mc, seed, posX, posZ);
     case Shipwreck: {

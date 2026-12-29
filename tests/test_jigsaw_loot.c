@@ -39,6 +39,8 @@ static const struct {
     {"dispensers/trial_chambers/corridor", MC_1_21_1, 1, ITEM_ARROW, 5},
     {"dispensers/trial_chambers/water", MC_1_21_1, 1, ITEM_WATER_BUCKET, 1},
     {"pots/trial_chambers/corridor", MC_1_21_1, 1, ITEM_EMERALD, 1},
+    {"archaeology/trail_ruins_common", MC_1_20, 1, ITEM_WHITE_DYE, 1},
+    {"archaeology/trail_ruins_rare", MC_1_20, 1, ITEM_WAYFINDER_ARMOR_TRIM_SMITHING_TEMPLATE, 1},
 };
 
 int main(void)

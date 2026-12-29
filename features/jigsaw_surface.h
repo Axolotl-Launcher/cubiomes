@@ -3,7 +3,7 @@
 
 #include "../terrainnoise.h"
 
-// Private per-village terrain cache. Adjacent lookups share 4x8x4 cells.
+// Private surface cache for one layout. Adjacent lookups share 4x8x4 cells.
 typedef struct {
     int x, z, ready;
     double depth, factor, jagged;

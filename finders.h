@@ -613,10 +613,11 @@ int getLootTableCountForStructure(int structure, int mc);
 /// returned.
 ///
 /// The buffer must hold at least `n` pieces for Fortress, Stronghold, Mineshaft, Village
-/// (1.14+), Bastion, Ancient_City and Trial_Chambers. This limit may stop generation early.
-/// Village needs sv->biome. For compatibility, Bastion with n == 1 and non-NULL sv returns
-/// only the historical guaranteed chest piece. See features/jigsaw.h for a truncation
-/// indicator, profession counts, container heights, vaults and spawners.
+/// (1.14+), Outpost, Bastion, Ancient_City, Trail_Ruins and Trial_Chambers.
+/// This limit may stop generation early. Village needs sv->biome. For compatibility,
+/// Bastion and Outpost with n == 1 and non-NULL sv return only the guaranteed
+/// chest piece. See features/jigsaw.h for a truncation indicator, profession
+/// counts, container heights, vaults, spawners and archaeology.
 ///
 /// End_City requires at least END_CITY_PIECES_MAX
 /// slots. Igloo requires sv->size+2 slots when it has a basement, otherwise one;

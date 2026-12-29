@@ -16,7 +16,8 @@ from zipfile import ZipFile
 from loot import Loot
 
 ROOT = Path(__file__).resolve().parents[2]
-FAMILIES = ("ancient_city", "bastion", "trial_chambers", "village")
+FAMILIES = ("ancient_city", "bastion", "trial_chambers", "village",
+            "pillager_outpost", "trail_ruins")
 VERSIONS = (
     "1.14.4", "1.15.2", "1.16.1", "1.16.5", "1.17.1", "1.18.2",
     "1.19.2", "1.19.4", "1.20.6", "1.21.1", "1.21.3", "1.21.4",
@@ -33,6 +34,8 @@ STARTS = {
     "BASTION": "bastion/starts",
     "CITY": "ancient_city/city_center",
     "TRIAL": "trial_chambers/chamber/end",
+    "OUTPOST": "pillager_outpost/base_plates",
+    "TRAIL": "trail_ruins/tower",
     **{biome.upper(): f"village/{biome}/town_centers"
        for biome in ("plains", "desert", "savanna", "snowy", "taiga")},
 }
@@ -63,12 +66,23 @@ def server_jar(directory, version):
     return jar
 
 
-def template(data):
+def template(data, family):
     import nbtlib
     base = nbtlib.File.parse(io.BytesIO(gzip.decompress(data)))
     palette = base.get("palette") or base["palettes"][0]
     blocks = []
-    for block in base["blocks"]:
+    gravel = []
+    for index, block in enumerate(base["blocks"]):
+        # The two capped processors shuffle all block indices, then visit
+        # surviving gravel in that order. Jigsaws are already replaced.
+        if family == "trail_ruins":
+            state = palette[block["state"]]
+            kind = path(state.get("Name", state.get("id")))
+            if kind == "jigsaw":
+                kind = path(block["nbt"]["final_state"])
+            if kind == "gravel":
+                gravel.append((index, *map(int, block["pos"])))
+            assert kind not in ("structure_void", "structure_block")
         if "nbt" not in block:
             continue
         state = palette[block["state"]]
@@ -79,7 +93,15 @@ def template(data):
         props = state.get("Properties", state.get("properties"))
         blocks.append((kind, tuple(map(int, block["pos"])), block["nbt"].unpack(),
                        props.unpack() if props else {}))
-    return tuple(map(int, base["size"])), blocks
+    if family == "pillager_outpost":
+        # One marker per occupied cage even when two allays share its block.
+        cages = {}
+        for entity in base.get("entities", ()):
+            cages[tuple(map(int, entity["blockPos"]))] = path(entity["nbt"]["id"])
+        for pos, mob in cages.items():
+            blocks.append(("mob", pos, {"id": mob}, {}))
+    dig = (len(base["blocks"]), tuple(gravel)) if gravel else None
+    return tuple(map(int, base["size"])), blocks, dig
 
 
 def read_jar(directory, version, cache):
@@ -96,10 +118,10 @@ def read_jar(directory, version, cache):
                 info = jar.getinfo(name)
                 key = (name, info.CRC, info.file_size)
                 if key not in cache:
-                    cache[key] = template(jar.read(name))
+                    cache[key] = template(jar.read(name), parts[3])
                 templates[parts[3]]["/".join(parts[3:])[:-4]] = cache[key]
             if (parts[2] in ("loot_tables", "loot_table")
-                    and parts[3] in ("chests", "dispensers", "pots", "barrels")
+                    and parts[3] in ("chests", "dispensers", "pots", "barrels", "archaeology")
                     and any(f in name for f in FAMILIES) and name.endswith(".json")):
                 loot["/".join(parts[3:])[:-5]] = json.loads(jar.read(name))
     return pools, templates, loot
@@ -116,7 +138,9 @@ def profession(name):
 def marker(name, kind, pos, nbt, props):
     table = path(nbt["LootTable"]) if "LootTable" in nbt else None
     detail, fixed = None, ()
-    if kind == "vault":
+    if kind == "mob":
+        detail = nbt["id"]
+    elif kind == "vault":
         if props["ominous"] == "true":
             kind = "ominous_vault"
         table = path(nbt.get("config", {}).get("loot_table", "chests/trial_chambers/reward"))
@@ -170,7 +194,9 @@ class Layout:
         self.joints, self.markers, self.choices = [], [], []
         self.joint_ids, self.marker_ids, self.choice_ids = {}, {}, {}
         self.pools = {(0, 0, 0, 0): 0}
-        self.pieces = {(None, 0, 0, 0, 0, 0, 0, 0, 0, "JIGSAW_NONE"): 0}
+        self.pieces = {(None, 0, 0, 0, 0, 0, 0, 0, 0, "JIGSAW_NONE", 0): 0}
+        self.digs = {(0, 0, 0, 0, 0, 0): 0}
+        self.gravel, self.gravel_ids = [], {}
         self.versions = {}
 
     def connector(self, pos, nbt, props):
@@ -194,6 +220,7 @@ class Layout:
         if kind == "empty_pool_element":
             return 0
         markers = []
+        dig = 0
         projection = int(element["projection"] == "terrain_matching")
         if kind == "feature_pool_element":
             name = "feature/" + path(element["feature"])
@@ -208,25 +235,42 @@ class Layout:
             # Vanilla keeps this missing template in the weighted pool. It
             # still costs a rotation shuffle but provides no attachment points.
             if name == "ancient_city/walls/intact_horizontal_wall_stairs_5" and name not in group:
-                group[name] = ((0, 0, 0), [])
+                group[name] = ((0, 0, 0), [], None)
             size = tuple(max(group[layer][0][axis] for layer in layers) for axis in range(3))
             joints = [self.connector(pos, nbt, props) for ty, pos, nbt, props in group[name][1]
                       if ty == "jigsaw"]
             for layer in layers:
                 for ty, pos, nbt, props in group[layer][1]:
                     if ty not in ("jigsaw", "structure_block"):
-                        markers.append(marker(layer, ty, pos, nbt, props))
+                        m = marker(layer, ty, pos, nbt, props)
+                        if layer == "pillager_outpost/watchtower_overgrown":
+                            # An intact block in this overlay replaces the
+                            # original chest in place with a new loot seed.
+                            assert markers == [m] and ty == "chest"
+                            markers[0] = (*m[:3], "JG_TOWER_CHEST", *m[4:])
+                        else:
+                            markers.append(m)
+            if group[name][2]:
+                blocks, gravel = group[name][2]
+                decay, common, rare = {
+                    "trail_ruins_houses_archaeology": (1, 6, 3),
+                    "trail_ruins_roads_archaeology": (1, 2, 0),
+                    "trail_ruins_tower_top_archaeology": (0, 2, 0),
+                }[path(element["processors"])]
+                offset = intern(self.gravel_ids, self.gravel, gravel)
+                dig = number(self.digs, (offset, len(gravel), blocks, decay, common, rare))
         assert sum(m[4] is not None and "VAULT" not in m[3] for m in markers) <= 4
         return number(self.pieces, (name,
                       intern(self.joint_ids, self.joints, tuple(joints)),
                       intern(self.marker_ids, self.markers, tuple(markers)),
-                      len(joints), len(markers), *size, projection, profession(name)))
+                      len(joints), len(markers), *size, projection, profession(name), dig))
 
     def add(self, version, pools, templates, early):
         record = {}
         references = set()
         starts = [key for key in STARTS.values() if key.startswith("village/")]
-        for tag, first in (("BASTION", "1.16.1"), ("CITY", "1.19.2"), ("TRIAL", "1.21.1")):
+        for tag, first in (("OUTPOST", "1.14.4"), ("BASTION", "1.16.1"),
+                           ("CITY", "1.19.2"), ("TRAIL", "1.20.6"), ("TRIAL", "1.21.1")):
             if VERSIONS.index(version) >= VERSIONS.index(first):
                 starts.append(STARTS[tag])
         for family in FAMILIES:
@@ -239,6 +283,9 @@ class Layout:
                     continue
                 choices = []
                 for entry in pool["elements"]:
+                    if (path(entry["element"].get("location")) == "pillager_outpost/feature_cage_with_allays"
+                            and "pillager_outpost/feature_cage_with_allays" not in group):
+                        continue  # The earliest outposts predate allays.
                     piece = self.piece(group, entry["element"])
                     choices.extend([piece] * entry["weight"])
                 first = intern(self.choice_ids, self.choices, tuple(choices))
@@ -270,6 +317,9 @@ class Layout:
                    len(self.joint_names)) < 65536
         assert max(max(p[3:8]) for p in self.pieces) < 256
         assert all(0 <= value < 256 for joint in self.joints for value in joint[:8])
+        assert len(self.gravel) < 65536 and len(self.digs) < 256
+        assert all(max(g[1:]) < 256 for g in self.gravel)
+        assert max(d[2] for d in self.digs) < 65536
         print("// Generated by tools/jigsaw/generate.py. Placement metadata only.\n", file=f)
         for tag, key in STARTS.items():
             print(f"#define JG_{tag} {self.pool_keys[key]}", file=f)
@@ -278,6 +328,9 @@ class Layout:
         print(f"#define JG_CHOICES {max(p[1] for p in self.pools)}", file=f)
         print(f"#define JG_PRIORITY {max(j[7] for j in self.joints)}", file=f)
         print(f"#define JG_POOL_KEYS {len(self.pool_keys)}\n", file=f)
+        print(f"#define JG_DIG_BLOCKS {max(d[2] for d in self.digs)}\n", file=f)
+        array(f, "JgGravel jg_gravel[]", [row(g) for g in self.gravel], 5)
+        array(f, "JgDig jg_digs[]", [row(d) for d in self.digs])
         for role, mobs in TRIAL_ROLES.items():
             prefix = "trial_chambers/spawner/"
             key = self.pool_keys[prefix + "contents/" + role]

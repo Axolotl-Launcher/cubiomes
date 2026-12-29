@@ -31,9 +31,10 @@ Below is a list of all the major features in this library:
   - Mineshaft generation (b1.8+).
   - Stronghold generation and portal eye count (b1.8+, including eye count).
   - Legacy villages (1.0–1.13) and blacksmith inventories (1.1–1.13).
-  - [Jigsaw structures](docs/jigsaw.md) including modern villages (1.14+),
-    bastion remnants (1.16.1+), ancient cities (1.19+) and trial chambers (1.21+).
-    Includes piece bounds, profession buildings, containers, vaults and spawners.
+  - [Jigsaw structures](docs/jigsaw.md) including modern villages and pillager
+    outposts (1.14+), bastion remnants (1.16.1+), ancient cities (1.19+),
+    trail ruins (1.20+) and trial chambers (1.21+). Includes piece bounds,
+    profession buildings, cages, brushable loot, containers, vaults and spawners.
   - Fortress generation (1.0+).
   - End city generation (1.9+).
   - Ocean ruin generation (1.13+).

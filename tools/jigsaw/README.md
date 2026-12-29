@@ -20,7 +20,11 @@ ctest --test-dir build --output-on-failure
 
 Keep jars and extracted resources outside the repository. The generator
 records dimensions, oriented connectors, pool weights, marker coordinates,
-fixed stacks and loot parameters. It discards the template block arrays.
+fixed stacks and loot parameters. For trail ruins it retains the processor
+input count and the indices and offsets of gravel candidates. Check the
+gravel tag, decay rules and caps when updating the processor lists. For
+outposts check the overgrown tower integrity and cage entity positions.
+The generator discards the template block arrays.
 Identical records share storage across versions.
 
 | Generated file | Consumer |
@@ -56,6 +60,6 @@ Identical records share storage across versions.
 
 The early releases hardcode pool definitions. Up to 1.19.2, the exporter uses
 the matching 1.19.4 pool definitions and each release's own template records,
-omitting camel pools where absent. The 1.16.1 bastion start selection and
+omitting camel pools and allay cages where absent. The 1.16.1 bastion start selection and
 the old weighted shuffle are handled in the C implementation. Experimental
 1.20.6 trial chambers are outside the version range.
