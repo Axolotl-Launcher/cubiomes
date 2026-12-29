@@ -12,8 +12,9 @@ typedef struct {
 // An exclusion zone may refer to the same placement as another set. Share
 // its cache key and positions so a seed change cannot invalidate only one.
 struct RingCache {
-    uint64_t seed;
-    int dim, ready;
+    uint64_t seed, rng;
+    double angle;
+    int dim, ready, length, ring, inRing, spread;
     RingPosition positions[];
 };
 
@@ -233,48 +234,57 @@ static Pos adjust(const DataPack *dp, const BiomeSet *preferred, uint64_t *rng, 
     return chunk;
 }
 
-static void prepareRings(const DataPack *dp, Placement *p)
+// Before 1.19.3 each adjustment advances the RNG used for the next raw
+// position. Save the cursor so a local query can stop before distant rings.
+static RingPosition *ringEntry(const DataPack *dp, Placement *p, int index, int64_t farSq)
 {
-    struct RingCache *cache = p->rings;
-    uint64_t seed = dp->generator.seed;
-    int dim = dp->generator.dim;
-    if (cache->ready && cache->dim == dim && cache->seed == seed) return;
-    uint64_t rng;
-    setSeed(&rng, seed);
-    double angle = 2.0 * PI * nextDouble(&rng);
-    int ring = 0, inRing = 0, spread = p->spread;
-    for (int i = 0; i < p->count; i++) {
-        double radius = (4.0 + 6.0*ring + (nextDouble(&rng) - 0.5)*2.5) * p->distance;
-        int x = (int)floor(cos(angle) * radius + 0.5);
-        int z = (int)floor(sin(angle) * radius + 0.5);
-        RingPosition *pos = cache->positions+i;
+    struct RingCache *c = p->rings;
+    if (!c->ready || c->dim != dp->generator.dim || c->seed != dp->generator.seed) {
+        c->seed = dp->generator.seed;
+        c->dim = dp->generator.dim;
+        c->ready = 1;
+        setSeed(&c->rng, c->seed);
+        c->angle = 2.0 * PI * nextDouble(&c->rng);
+        c->length = c->ring = c->inRing = 0;
+        c->spread = p->spread;
+    }
+    while (c->length <= index) {
+        // Minimum radius is (4 + 6*ring - 1.25) * distance chunks.
+        // Rounding and relocation move a point by at most 7.5 chunks
+        // on each axis, or less than 11 chunks (176 blocks) radially.
+        int64_t minRadius = (44 + 96LL*c->ring) * p->distance - 176;
+        if (minRadius > 0 && minRadius * minRadius > farSq) return NULL;
+        int i = c->length++;
+        double radius = (4.0 + 6.0*c->ring + (nextDouble(&c->rng) - 0.5)*2.5) * p->distance;
+        int x = (int)floor(cos(c->angle) * radius + 0.5);
+        int z = (int)floor(sin(c->angle) * radius + 0.5);
+        RingPosition *pos = c->positions+i;
         pos->adjusted = dp->mc <= MC_1_19_2;
         if (pos->adjusted) {
-            // Earlier releases advance this same RNG while adjusting a
-            // position. Skipping a search would move all subsequent rings.
-            pos->chunk = adjust(dp, &p->preferred, &rng, x, z);
+            pos->chunk = adjust(dp, &p->preferred, &c->rng, x, z);
         } else {
             pos->chunk = (Pos){x, z};
-            setSeed(&pos->rng, nextLong(&rng));
+            setSeed(&pos->rng, nextLong(&c->rng));
         }
-        angle += 2.0 * PI / spread;
-        if (++inRing == spread) {
-            ring++;
-            inRing = 0;
-            spread += 2*spread / (ring+1);
-            if (spread > p->count-i) spread = p->count-i;
-            angle += nextDouble(&rng) * PI * 2.0;
+        c->angle += 2.0 * PI / c->spread;
+        if (++c->inRing == c->spread) {
+            c->ring++;
+            c->inRing = 0;
+            c->spread += 2*c->spread / (c->ring+1);
+            if (c->spread > p->count-i) c->spread = p->count-i;
+            c->angle += nextDouble(&c->rng) * PI * 2.0;
         }
     }
-    cache->seed = seed;
-    cache->dim = dim;
-    cache->ready = 1;
+    return c->positions + index;
 }
 
 int dpRingNear(const DataPack *dp, Placement *p, int index, int x0, int z0, int x1, int z1)
 {
-    prepareRings(dp, p);
-    const RingPosition *pos = p->rings->positions + index;
+    int64_t xa = (int64_t)x0*x0, xb = (int64_t)x1*x1;
+    int64_t za = (int64_t)z0*z0, zb = (int64_t)z1*z1;
+    int64_t farSq = (xa > xb ? xa : xb) + (za > zb ? za : zb);
+    const RingPosition *pos = ringEntry(dp, p, index, farSq);
+    if (!pos) return 0;
     // The preferred-biome search visits quart offsets -28 through +28
     // from the chunk center. It can move the start by at most seven chunks.
     int margin = pos->adjusted ? 0 : 112;
@@ -284,8 +294,7 @@ int dpRingNear(const DataPack *dp, Placement *p, int index, int x0, int z0, int 
 
 static Pos ringPosition(const DataPack *dp, Placement *p, int index)
 {
-    prepareRings(dp, p);
-    RingPosition *pos = p->rings->positions + index;
+    RingPosition *pos = ringEntry(dp, p, index, INT64_MAX);
     if (!pos->adjusted) {
         pos->chunk = adjust(dp, &p->preferred, &pos->rng, pos->chunk.x, pos->chunk.z);
         pos->adjusted = 1;

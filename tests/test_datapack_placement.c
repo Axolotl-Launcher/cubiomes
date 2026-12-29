@@ -134,6 +134,23 @@ static int check_ring_windows(int mc)
     ASSERT_EQ(ret, getDataPackStrongholds(dp, -30000, -30000, 30000, 30000, &hit, 1), 128);
     ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 12345));
     ASSERT_EQ(ret, getDataPackStrongholds(dp, -512, -512, 511, 511, NULL, 0), 0);
+    // Resume a partially resolved ring prefix several times. In 1.19.2
+    // missing a single biome-search RNG draw moves later rings.
+    for (int r = 1600; r <= 12800; r *= 2) {
+        Pos subset[128];
+        int n = getDataPackStrongholds(dp, -r, -r, r, r, subset, 128);
+        int k = 0;
+        for (int i = 0; i < 128; i++) {
+            Pos p = all[i];
+            if (p.x < -r || p.x > r || p.z < -r || p.z > r) continue;
+            if (k < n) {
+                ASSERT_EQ(ret, subset[k].x, p.x);
+                ASSERT_EQ(ret, subset[k].z, p.z);
+            }
+            k++;
+        }
+        ASSERT_EQ(ret, n, k);
+    }
     for (int i = 127; i >= 0; i--) {
         Pos p = all[i];
         int n = getDataPackStrongholds(dp, p.x, p.z, p.x, p.z, &hit, 1);

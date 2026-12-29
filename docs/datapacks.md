@@ -140,8 +140,10 @@ templates referenced by starting pools. It does not expand custom buildings.
   the terrain position first and use `isViableDataPackFeatureBiome` with
   the biome at that exact position. Use `getDataPackStrongholds` for vanilla
   ring positions in a rectangle.
-  From 1.19.3 on, the sampler searches only the candidates within reach
-  of the rectangle, caching their adjusted positions for the current seed.
+  Ring generation stops when the next ring cannot reach the rectangle.
+  Before 1.19.3, the sampler saves the shared random stream and resumes
+  it in order when a later query needs more rings. From 1.19.3 on, only
+  candidates near the rectangle require a preferred-biome search.
   Overridden sets only appear in the data pack results. Nested tag changes propagate to
   vanilla structure tags. For example, replacing `#minecraft:is_beach`
   changes beached shipwrecks and buried treasure. For a specific ring
