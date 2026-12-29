@@ -117,8 +117,10 @@ int main(void)
   rules and both capped replacement passes. The markers describe the blocks
   before falling, other world updates or brushing.
 - The ordinary `getStructurePieces` API also generates all six layouts.
-  A one-slot bastion or outpost query with a variant keeps the guaranteed-chest
-  result. Call `getJigsawPieces` to request a prefix even with a single slot.
+  For bastions, passing a variant preserves the older guaranteed-chest
+  result at every buffer size. Pass `NULL` for the variant or call
+  `getJigsawPieces` to request the layout, including a one-piece prefix.
+  Outposts retain the tower chest when queried with a variant and one slot.
   Use `getVillagePieces` for pre-1.14 villages.
 
 ## Checking a start

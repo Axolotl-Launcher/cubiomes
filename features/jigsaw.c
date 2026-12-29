@@ -480,7 +480,7 @@ static void excavation(JigsawOptions *out, const Piece *p, int pieceIndex,
     }
 }
 
-static void markers(const Layout *g, uint64_t seed, StructureSaltConfig salt)
+static void markers(Layout *g, uint64_t seed, StructureSaltConfig salt)
 {
     JigsawOptions *out = g->options;
     Decoration streams[16][16] = {0};
@@ -507,6 +507,10 @@ static void markers(const Layout *g, uint64_t seed, StructureSaltConfig salt)
                 if (a->type == JG_TOWER_CHEST && isOutpostOvergrown(pos))
                     loot = absNextLong(&stream->random);
                 if (a->table) {
+                    if ((size_t)p->chestCount >= sizeof(p->chestPoses) / sizeof(*p->chestPoses)) {
+                        g->error = 1;
+                        return;
+                    }
                     chest = p->chestCount++;
                     p->chestPoses[chest] = (Pos){pos.x, pos.z};
                     p->lootSeeds[chest] = loot;

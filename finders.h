@@ -611,11 +611,11 @@ int getLootTableCountForStructure(int structure, int mc);
 /// returned.
 ///
 /// The buffer must hold at least `n` pieces for Fortress, Stronghold, Mineshaft, Village
-/// (1.14+), Outpost, Mansion, Monument, Bastion, Ancient_City, Trail_Ruins and
+/// (1.14+), Outpost, Mansion, Monument, Bastion with NULL sv, Ancient_City, Trail_Ruins and
 /// Trial_Chambers. See features/monument.h for room connections and sponge masks.
 /// This limit may stop generation early. Village needs sv->biome. For compatibility,
-/// Bastion and Outpost with n == 1 and non-NULL sv return only the guaranteed
-/// chest piece. See features/jigsaw.h for a truncation indicator, profession
+/// a variant selects the guaranteed chest piece for Bastion at any limit and
+/// for Outpost at n == 1. See features/jigsaw.h for a truncation indicator, profession
 /// counts, container heights, vaults, spawners and archaeology.
 ///
 /// End_City requires at least END_CITY_PIECES_MAX
