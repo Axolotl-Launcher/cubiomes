@@ -102,8 +102,9 @@ int main(void)
   reward depends on gameplay. Spawners expose a mob variant such as
   `bogged` or `baby_zombie`.
 - The ordinary `getStructurePieces` API also generates all four layouts.
-  A one-slot bastion query with a variant keeps the older guaranteed-chest
-  result. Call `getJigsawPieces` to request a prefix even with a single slot.
+  For bastions, passing a variant preserves the older guaranteed-chest
+  result at every buffer size. Pass `NULL` for the variant or call
+  `getJigsawPieces` to request the layout, including a one-piece prefix.
   Use `getVillagePieces` for pre-1.14 villages.
 
 ## Accuracy and cost
