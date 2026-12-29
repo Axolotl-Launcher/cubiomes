@@ -2086,8 +2086,18 @@ int isViableStructurePos(int structureType, Generator *g, int x, int z, uint32_t
     switch (structureType)
     {
     case Trail_Ruins:
-        if (g->mc <= MC_1_19) goto L_not_viable;
-        goto L_feature;
+    {
+        // The rotated tower can extend into another chunk. Check its actual
+        // center at WORLD_SURFACE_WG - 15, including underground biomes.
+        Pos3 center;
+        JigsawOptions options = {.flags = g->flags};
+        if (!getJigsawStart(&center, Trail_Ruins, NULL, g->mc, g->seed, x, z, &options))
+            goto L_not_viable;
+        id = getBiomeAt(g, 4, center.x >> 2, center.y >> 2, center.z >> 2);
+        if (!isViableFeatureBiome(g->mc, Trail_Ruins, id))
+            goto L_not_viable;
+        goto L_viable;
+    }
     case Ocean_Ruin:
     case Shipwreck:
     case Treasure:

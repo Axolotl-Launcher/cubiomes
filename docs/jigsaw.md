@@ -121,6 +121,19 @@ int main(void)
   result. Call `getJigsawPieces` to request a prefix even with a single slot.
   Use `getVillagePieces` for pre-1.14 villages.
 
+## Checking a start
+
+Use `isViableStructurePos` before displaying a trail ruins marker.
+It tests the rotated tower center at `WORLD_SURFACE_WG - 15`. The center can
+land in a different chunk or a cave biome. On Java 26.4, seed 12345, the
+candidate at (608, 32) falls in lush caves at (610, 79, 30) and is rejected.
+The start at (1328, 336) passes. Keep the chunk origin as the marker position.
+
+`getJigsawStart` returns the biome test position without expanding the piece
+graph or computing loot. It accepts the same variant, generator flags and
+optional height callback as the layout API. Its success describes a candidate
+and does not certify biome eligibility.
+
 ## Accuracy and cost
 
 The prediction covers vanilla piece placement and template markers. Terrain

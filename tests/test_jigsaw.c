@@ -275,6 +275,28 @@ static int advance(void *data, const Piece *feature, RandomSource *rnd)
     return 1;
 }
 
+static int test_start_point(void)
+{
+    int ret = 0;
+    Pos3 center;
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.x, 610);
+    ASSERT_EQ(ret, center.y, 79);
+    ASSERT_EQ(ret, center.z, 30);
+    int y = 72;
+    JigsawOptions opts = {.height = flat, .data = &y};
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, -6768, -2576, &opts));
+    ASSERT_EQ(ret, center.x, -6765);
+    ASSERT_EQ(ret, center.y, 57);
+    ASSERT_EQ(ret, center.z, -2573);
+    y = INT_MIN;
+    ASSERT_EQ(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, &opts), 0);
+    ASSERT_EQ(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_1_19_4, 0, 0, 0, NULL), 0);
+    ASSERT_EQ(ret, getJigsawStart(NULL, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, NULL), 0);
+    ASSERT_EQ(ret, getJigsawStart(&center, Village, NULL, MC_26_4, 0, 0, 0, NULL), 0);
+    return ret;
+}
+
 static int test_options(void)
 {
     int ret = 0;
@@ -370,6 +392,7 @@ int main(void)
     ret += test_salts();
     ret += test_outpost_and_excavation();
     ret += test_markers();
+    ret += test_start_point();
     ret += test_options();
     return ret != 0;
 }

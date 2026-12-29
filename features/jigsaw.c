@@ -332,8 +332,22 @@ static int startPool(int stype, const StructureVariant *sv, int mc)
     }
 }
 
-static void start(Layout *g, int stype, int root, uint64_t seed, int x, int z)
+static const JgTemplate *start(Layout *g, int stype, const StructureVariant *sv,
+        uint64_t seed, int x, int z, Pos3 *center)
 {
+    int root = startPool(stype, sv, g->mc);
+    if (!root || x < -30000000 || x > 30000000 || z < -30000000 || z > 30000000)
+        return NULL;
+    for (size_t i = 0; i < sizeof(jg_versions) / sizeof(*jg_versions); i++) {
+        if (g->mc >= jg_versions[i].mc) {
+            memcpy(g->pools, jg_versions[i].pools, sizeof(g->pools));
+            break;
+        }
+    }
+    g->project = stype == Village || stype == Outpost || stype == Trail_Ruins;
+    g->rnd = chunkGenerateRnd(seed, x >> 4, z >> 4);
+    x &= ~15;
+    z &= ~15;
     int y = 0;
     g->depth = 6;
     if (stype == Outpost || stype == Trail_Ruins) {
@@ -377,12 +391,38 @@ static void start(Layout *g, int stype, int root, uint64_t seed, int x, int z)
     int cx = (p->bb0.x + p->bb1.x) / 2;
     int cz = (p->bb0.z + p->bb1.z) / 2;
     if (g->project) {
+        if (!g->options || !g->options->height) {
+            g->surface = newLayoutSurface(g->mc, g->options ? g->options->flags : 0, seed);
+            if (!g->surface)
+                return NULL;
+        }
         int height = surfaceY(g, cx, cz);
+        if (g->error)
+            return NULL;
         y += height;
         p->pos.y += height;
         p->bb0.y += height;
         p->bb1.y += height;
     }
+    *center = (Pos3){cx, y, cz};
+    return tpl;
+}
+
+int getJigsawStart(Pos3 *center, int stype, const StructureVariant *sv,
+        int mc, uint64_t seed, int x, int z, JigsawOptions *options)
+{
+    if (!center)
+        return 0;
+    Piece piece;
+    Layout g = {.mc = mc, .pieces = &piece, .options = options};
+    const JgTemplate *tpl = start(&g, stype, sv, seed, x, z, center);
+    free(g.surface);
+    return tpl != NULL;
+}
+
+static void beginExpansion(Layout *g, int stype, const JgTemplate *tpl, Pos3 center)
+{
+    int cx = center.x, y = center.y, cz = center.z;
     int radius = stype == Ancient_City || stype == Trial_Chambers ? 116 : 80;
     int low = stype == Bastion || g->mc < MC_1_18 ? 0 : -64;
     int high = low == 0 ? 255 : 319;
@@ -488,39 +528,27 @@ int getJigsawPieces(Piece *list, int n, int stype, StructureSaltConfig ssconf,
         JigsawOptions *options)
 {
     resetLayoutOptions(options);
-    int root = startPool(stype, sv, mc);
-    if (!root || !list || n <= 0 || (size_t)n > SIZE_MAX / sizeof(Node) ||
-        posX < -30000000 || posX > 30000000 || posZ < -30000000 || posZ > 30000000)
+    if (!list || n <= 0 || (size_t)n > SIZE_MAX / sizeof(Node))
         return -1;
-
     Layout g = {
         .mc = mc, .capacity = n, .pieces = list,
         .expand = stype == Village || stype == Outpost,
-        .project = stype == Village || stype == Outpost || stype == Trail_Ruins,
         .options = options, .roots = -1
     };
+    Pos3 center;
+    const JgTemplate *tpl = start(&g, stype, sv, seed, posX, posZ, &center);
+    if (!tpl) {
+        free(g.surface);
+        return -1;
+    }
     for (int i = 0; i <= JG_PRIORITY; i++)
         g.head[i] = -1;
-    for (size_t i = 0; i < sizeof(jg_versions) / sizeof(*jg_versions); i++) {
-        if (mc >= jg_versions[i].mc) {
-            memcpy(g.pools, jg_versions[i].pools, sizeof(g.pools));
-            break;
-        }
-    }
     g.nodes = malloc((size_t)n * sizeof(Node));
-    if (!g.nodes)
+    if (!g.nodes) {
+        free(g.surface);
         return -1;
-    if (g.project && !(options && options->height)) {
-        g.surface = newLayoutSurface(mc, options ? options->flags : 0, seed);
-        if (!g.surface) {
-            free(g.nodes);
-            return -1;
-        }
     }
-    g.rnd = chunkGenerateRnd(seed, posX >> 4, posZ >> 4);
-    start(&g, stype, root, seed, posX & ~15, posZ & ~15);
-    if (g.error)
-        goto done;
+    beginExpansion(&g, stype, tpl, center);
     for (int i; (i = dequeue(&g)) >= 0;) {
         const JgTemplate *tpl = g.nodes[i].tpl;
         uint16_t order[JG_JOINTS];
