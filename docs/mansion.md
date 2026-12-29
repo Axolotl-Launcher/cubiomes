@@ -40,7 +40,8 @@ in world coordinates and index the corresponding piece directly.
 - Fixed chests and trapped chests have item stacks with slots. Use
   `getMansionEnchantment` on those stacks to read the enchanted axe.
   Empty storage chests advance decoration state but do not produce loot rows.
-- The mob field identifies a spawn marker or a spawner. A group of allays
+- The mob field uses lowercase paths for spawn markers and spawners,
+  including the legacy spider spawner. A group of allays
   has one marker regardless of the number of entities. Other markers locate
   diamond blocks, lapis blocks and TNT.
 

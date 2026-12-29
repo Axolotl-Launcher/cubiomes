@@ -134,6 +134,17 @@ static int test_markers(void)
         ASSERT_STR_EQ(ret, markers[i].items->name, "ender_pearl");
     }
     ASSERT_EQ(ret, trapped, 1);
+    int spawners = 0;
+    salt = (StructureSaltConfig){0};
+    ASSERT_EQ(ret, getMansionPieces(pieces, 1024, salt, MC_1_11, 25, 0, 0, &opts), 592);
+    for (int i = 0; i < opts.markerCount; i++) {
+        if (markers[i].type != JIGSAW_SPAWNER)
+            continue;
+        spawners++;
+        ASSERT_EQ(ret, markers[i].pieceIndex, 573);
+        ASSERT_STR_EQ(ret, markers[i].mob, "spider");
+    }
+    ASSERT_EQ(ret, spawners, 1);
     return ret;
 }
 

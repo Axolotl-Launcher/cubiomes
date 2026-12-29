@@ -42,7 +42,8 @@ def facts(data):
                 kind, mob = "mob", MOBS[value]
         elif kind in ("mob_spawner", "spawner"):
             spawn = nbt["SpawnData"]
-            mob = spawn.get("entity", spawn)["id"].removeprefix("minecraft:")
+            # Early spawners store "Spider". Expose the same path in every release.
+            mob = spawn.get("entity", spawn)["id"].removeprefix("minecraft:").lower()
             kind = "spawner"
         elif kind in ("chest", "trapped_chest"):
             assert not nbt.get("LootTable")
