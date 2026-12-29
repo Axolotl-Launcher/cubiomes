@@ -121,7 +121,7 @@ static int pathPart(const char *start, const char *end, int slash)
 
 static int resource(Builder *b, const cJSON *entry)
 {
-    static const char *dirs[NREGISTRIES] = {
+    static const char *dirs[DP_REG_NREGISTRIES] = {
         "worldgen/biome/", "tags/worldgen/biome/", "worldgen/world_preset/",
         "dimension/", "worldgen/multi_noise_biome_source_parameter_list/",
         "worldgen/noise_settings/", "worldgen/density_function/", "worldgen/noise/",
@@ -135,9 +135,9 @@ static int resource(Builder *b, const cJSON *entry)
     dir++;
     int type;
     const char *key = NULL;
-    for (type = 0; type < NREGISTRIES; type++) {
+    for (type = 0; type < DP_REG_NREGISTRIES; type++) {
         const char *prefix = dirs[type];
-        if (type == TEMPLATE && b->pack->mc < MC_1_21_1) prefix = "structures/";
+        if (type == DP_REG_TEMPLATE && b->pack->mc < MC_1_21_1) prefix = "structures/";
         size_t len = strlen(prefix);
         if (!strncmp(dir, prefix, len)) {
             key = dir + len;
@@ -146,7 +146,7 @@ static int resource(Builder *b, const cJSON *entry)
     }
     if (!key) return 1;
     const char *ext = strrchr(key, '.');
-    if (!equal(ext, type == TEMPLATE ? ".nbt" : ".json")) return 1;
+    if (!equal(ext, type == DP_REG_TEMPLATE ? ".nbt" : ".json")) return 1;
     size_t nsLen = dir - ns - 1, keyLen = ext - key, len = nsLen + 1 + keyLen;
     if (len >= DP_ID || !pathPart(ns, dir-1, 0) || !pathPart(key, ext, 1))
         return dpFail(b, "Invalid resource path", path);

@@ -108,12 +108,12 @@ static int vanillaRules(Builder *b)
     ss->strongholds = dpAlloc(b, 1, sizeof(Placement));
     if (!ss->vanilla || !ss->strongholds || !dpVanillaRings(b, ss->strongholds)) return 0;
     for (int i = 1; i < FEATURE_NUM; i++)
-        ss->replaced[i] = dpGet(b, STRUCTURE_SET, dpSetName(i)) != NULL;
+        ss->replaced[i] = dpGet(b, DP_REG_STRUCTURE_SET, dpSetName(i)) != NULL;
     for (size_t i = 0; i < N_TYPES; i++) {
         Structure *s = ss->vanilla+i;
         int type = vanillaTypes[i].type;
         const char *name = vanillaTypes[i].name;
-        const Resource *r = dpGet(b, STRUCTURE, name);
+        const Resource *r = dpGet(b, DP_REG_STRUCTURE, name);
         if (r) {
             ss->modified[type] = 1;
             if (!definition(b, s, r)) return 0;
@@ -126,7 +126,7 @@ static int vanillaRules(Builder *b)
         s->id = strcpy(copy, id);
         snprintf(tag, sizeof(tag), "has_structure/%s", vanillaTypes[i].tag ? vanillaTypes[i].tag : name);
         if (!dpResolveTag(b, tag, &s->biomes)) return 0;
-        if (dpGet(b, BIOME_TAG, tag)) ss->modified[type] = 1;
+        if (dpGet(b, DP_REG_BIOME_TAG, tag)) ss->modified[type] = 1;
         s->dims = dimensions(dp, &s->biomes);
         if (!dpStart(b, &s->start, NULL, type, vanillaTypes[i].variant)) return 0;
     }
@@ -144,7 +144,7 @@ static int structure(Builder *b, const char *name, int *index)
 {
     Structures *ss = b->pack->structures;
     if (!name) return dpFail(b, "Missing structure ID", NULL);
-    const Resource *r = dpGet(b, STRUCTURE, name);
+    const Resource *r = dpGet(b, DP_REG_STRUCTURE, name);
     for (int i = 0; i < ss->count; i++) {
         if (equal(ss->types[i].id, r ? r->name : name) ||
             (!r && !strncmp(ss->types[i].id, "minecraft:", 10) &&
@@ -202,7 +202,7 @@ int dpStructures(Builder *b)
     if (!ss || !vanillaRules(b)) return 0;
     int sets = 0;
     for (int i = 0; i < b->count; i++)
-        if (b->resources[i].type == STRUCTURE_SET && dpLast(b, i)) sets++;
+        if (b->resources[i].type == DP_REG_STRUCTURE_SET && dpLast(b, i)) sets++;
     if (!sets) return 1;
     if (b->pack->mc < MC_1_19_2)
         return dpFail(b, "Data-driven structures require Java 1.19+", NULL);
@@ -212,7 +212,7 @@ int dpStructures(Builder *b)
     if (!ss->sets || !ss->types) return 0;
     for (int i = 0; i < b->count; i++) {
         Resource *r = b->resources+i;
-        if (r->type != STRUCTURE_SET || !dpLast(b, i)) continue;
+        if (r->type != DP_REG_STRUCTURE_SET || !dpLast(b, i)) continue;
         if (!structureSet(b, r, ss->sets + ss->setCount++)) return 0;
     }
     return 1;

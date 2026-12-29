@@ -49,7 +49,7 @@ static int template(Builder *b, Root *root, const cJSON *v, const char *anchor)
         return 1;
     }
     const char *name = string(field(v, "location"));
-    Resource *r = dpGet(b, TEMPLATE, name);
+    Resource *r = dpGet(b, DP_REG_TEMPLATE, name);
     if (!r || !(vanilla(type, "single_pool_element") || vanilla(type, "legacy_single_pool_element"))) {
         root->estimated = 1;
         b->pack->warnings |= DP_START;
@@ -124,7 +124,7 @@ int dpStart(Builder *b, Start *s, const cJSON *def, int type, int variant)
     }
     const char *anchor = string(field(def, "start_jigsaw_name"));
     const char *name = string(field(def, "start_pool"));
-    Resource *r = dpGet(b, POOL, name);
+    Resource *r = dpGet(b, DP_REG_POOL, name);
     if (r) return pool(b, s, r, anchor);
     if (!name) return dpFail(b, "Missing start pool", NULL);
     for (size_t i = 0; i < sizeof(builtinPools)/sizeof(*builtinPools); i++) {

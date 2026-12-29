@@ -24,7 +24,7 @@ int dpVanillaRings(Builder *b, Placement *p)
 
 static Placement *otherSet(Builder *b, const char *name, int depth)
 {
-    Resource *r = dpGet(b, STRUCTURE_SET, name);
+    Resource *r = dpGet(b, DP_REG_STRUCTURE_SET, name);
     if (r && r->compiled) return r->compiled;
     Placement *p = dpAlloc(b, 1, sizeof(*p));
     if (!p) return NULL;

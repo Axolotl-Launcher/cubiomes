@@ -103,7 +103,7 @@ static int member(Builder *b, const cJSON *value, int depth, BiomeSet *out)
 static int resolve(Builder *b, const char *name, int required, int depth, BiomeSet *out)
 {
     if (depth >= DP_MAX_DEPTH) return dpFail(b, "Biome tag nesting too deep", name);
-    Resource *r = dpGet(b, BIOME_TAG, name);
+    Resource *r = dpGet(b, DP_REG_BIOME_TAG, name);
     if (!r) {
         if (!base(b, name, depth, out) && required) b->pack->warnings |= DP_BIOME_TAG;
         return !b->failed;
@@ -116,7 +116,7 @@ static int resolve(Builder *b, const char *name, int required, int depth, BiomeS
         if (!set) return 0;
         const Resource *first = r;
         while (!cJSON_IsTrue(field(first->json, "replace")) && first != b->resources &&
-               first[-1].type == BIOME_TAG && equal(first[-1].name, r->name)) first--;
+               first[-1].type == DP_REG_BIOME_TAG && equal(first[-1].name, r->name)) first--;
         if (!cJSON_IsTrue(field(first->json, "replace"))) base(b, r->name, depth, set);
         for (const Resource *v = first; v <= r; v++) {
             const cJSON *list = field(v->json, "values"), *item;

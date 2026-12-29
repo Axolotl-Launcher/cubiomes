@@ -51,7 +51,7 @@ static Xoroshiro nameSalt(const char *name)
 
 int dpNoise(Builder *b, Sampler *s, const char *name)
 {
-    Resource *r = dpGet(b, NOISE, name);
+    Resource *r = dpGet(b, DP_REG_NOISE, name);
     if (!r) {
         static const char *regular[] = {
             "temperature", "vegetation", "continentalness", "erosion", "offset", "ridge"

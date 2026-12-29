@@ -71,7 +71,7 @@ static int palette(Builder *b)
     int slot = 255;
     for (int i = 0; i < b->count; i++) {
         const Resource *r = b->resources+i;
-        if (r->type != BIOME || !dpLast(b, i)) continue;
+        if (r->type != DP_REG_BIOME || !dpLast(b, i)) continue;
         if (!cJSON_IsObject(r->json)) return dpFail(b, "Invalid biome", r->name);
         int id = builtin(dp->mc, r->name);
         const cJSON *effects = field(r->json, "effects");
@@ -212,7 +212,7 @@ static int biomeSource(Builder *b, int dim, const cJSON *source)
         const char *preset = string(field(source, "preset"));
         const cJSON *entries = field(source, "biomes");
         if (preset) {
-            const Resource *params = dpGet(b, PARAMETERS, preset);
+            const Resource *params = dpGet(b, DP_REG_PARAMETERS, preset);
             if (params) {
                 entries = field(params->json, "biomes");
                 if (!entries) entries = field(params->json, "lithostitched:biomes");
@@ -243,19 +243,19 @@ int dpBiomes(Builder *b, const cJSON *snapshot)
     const char *preset = string(field(snapshot, "preset"));
     int large = !!(dp->flags & LARGE_BIOMES);
     const char *defaultPreset = large ? "large_biomes" : "normal";
-    const Resource *world = dpGet(b, PRESET, preset ? preset : defaultPreset);
+    const Resource *world = dpGet(b, DP_REG_PRESET, preset ? preset : defaultPreset);
     if (preset && !world && !vanilla(preset, defaultPreset))
         return dpFail(b, "Unknown world preset", preset);
     const cJSON *dimensions = world ? field(world->json, "dimensions") : NULL;
     if (world && !cJSON_IsObject(dimensions)) return dpFail(b, "Missing dimensions", world->name);
     for (int i = 0; i < b->count; i++) {
         const Resource *r = b->resources+i;
-        if (r->type == DIMENSION && !equal(r->name, ids[0]) && !equal(r->name, ids[1]) &&
+        if (r->type == DP_REG_DIMENSION && !equal(r->name, ids[0]) && !equal(r->name, ids[1]) &&
             !equal(r->name, ids[2])) dp->warnings |= DP_DIMENSION;
     }
     for (int dim = -1; dim <= 1; dim++) {
         const char *id = ids[dim+1];
-        const Resource *r = dpGet(b, DIMENSION, id);
+        const Resource *r = dpGet(b, DP_REG_DIMENSION, id);
         const cJSON *def = dimension(field(snapshot, "dimensions"), id);
         if (!def) def = r ? r->json : dimension(dimensions, id);
         const cJSON *gen = field(def, "generator");
@@ -267,7 +267,7 @@ int dpBiomes(Builder *b, const cJSON *snapshot)
             const cJSON *settings = field(gen, "settings");
             const char *name = settings ? string(settings) : large ? "large_biomes" : "overworld";
             if (name) {
-                const Resource *s = dpGet(b, SETTINGS, name);
+                const Resource *s = dpGet(b, DP_REG_SETTINGS, name);
                 if (!s && !vanilla(name, large ? "large_biomes" : "overworld"))
                     return dpFail(b, "Unsupported noise settings", name);
                 settings = s ? s->json : NULL;

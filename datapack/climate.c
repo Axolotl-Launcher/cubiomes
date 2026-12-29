@@ -92,7 +92,7 @@ static Expression *reference(Builder *b, const char *name, int depth)
     if (b->failed) return NULL;
     if (depth >= DP_MAX_DEPTH) return invalid(b, "Density graph too deep", name);
     Climate *c = b->pack->climate;
-    Resource *r = dpGet(b, DENSITY, name);
+    Resource *r = dpGet(b, DP_REG_DENSITY, name);
     Expression *e;
     if (r) {
         if (r->busy) return invalid(b, "Circular density function", name);
@@ -246,7 +246,7 @@ int dpClimate(Builder *b, const cJSON *settings)
     for (int i = 0; i < STANDARD_COUNT && !custom; i++) {
         char name[DP_ID];
         pathOf(dp, i, name);
-        custom = dpGet(b, DENSITY, name) != NULL;
+        custom = dpGet(b, DP_REG_DENSITY, name) != NULL;
     }
     static const char *noises[] = {
         "temperature", "vegetation", "continentalness", "erosion", "offset", "ridge"
@@ -255,7 +255,7 @@ int dpClimate(Builder *b, const cJSON *settings)
         char name[DP_ID];
         snprintf(name, sizeof(name), "%s%s", noises[i],
             i < 4 && (dp->flags & LARGE_BIOMES) ? "_large" : "");
-        custom = dpGet(b, NOISE, name) != NULL;
+        custom = dpGet(b, DP_REG_NOISE, name) != NULL;
     }
     if (!custom) return 1;
     if (settings && (field(router, "final_density") || field(settings, "noise")))
