@@ -1,5 +1,4 @@
 #include "internal.h"
-#include "../features/layout_internal.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -263,9 +262,4 @@ int applyDataPackSeed(DataPack *dp, int dim, uint64_t seed)
 int dpBounds(int x, int z)
 {
     return x >= -31000000 && x <= 31000000 && z >= -31000000 && z <= 31000000;
-}
-
-int dpHeight(DataPack *dp, int x, int z)
-{
-    return jigsawSurfaceY(layoutSurface(dp->mc, dp->flags, dp->generator.seed), x, z);
 }

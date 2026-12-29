@@ -13,7 +13,13 @@ typedef struct {
 } Root;
 
 typedef struct {
-    int type, village, minY, maxY, uniform, project, estimated;
+    enum { ABSOLUTE_Y, ABOVE_BOTTOM, BELOW_TOP } kind;
+    int value;
+} Height;
+
+typedef struct {
+    int type, village, uniform, project, estimated;
+    Height minY, maxY;
     Root *roots;
     int count, total;
 } Start;
@@ -55,6 +61,7 @@ struct Structures {
     int rings, budget;
     Structure *vanilla;
     Placement villages;
+    BiomeSet monumentSurroundings;
     int modified[FEATURE_NUM], replaced[FEATURE_NUM];
     Placement *strongholds;
 };

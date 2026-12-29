@@ -7,6 +7,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The repeated entries in a start pool encode the vanilla weight and order.
+typedef struct {
+    const char *name;
+    int x, z;
+    Pos3 anchor;
+} LayoutRoot;
+
+int layoutStartRoot(int mc, int type, int biome, int index, LayoutRoot *out);
+
 static inline int minInt(int a, int b) { return a < b ? a : b; }
 static inline int maxInt(int a, int b) { return a > b ? a : b; }
 

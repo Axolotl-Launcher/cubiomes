@@ -298,8 +298,15 @@ static int router(Builder *b, int dim, const cJSON *settings)
             return dpFail(b, "Unsupported noise settings", name);
         settings = s ? s->json : NULL;
     }
-    if (!dpClimate(b, dim, settings)) return 0;
     BiomeSource *src = b->pack->source + dim+1;
+    src->bottom = dim == DIM_OVERWORLD ? -64 : 0;
+    int height = dim == DIM_OVERWORLD ? 384 : 128;
+    const cJSON *noise = field(settings, "noise");
+    if ((field(noise, "min_y") && !dpInt(field(noise, "min_y"), -4096, 4096, &src->bottom)) ||
+        (field(noise, "height") && !dpInt(field(noise, "height"), 1, 8192, &height)))
+        return dpFail(b, "Invalid noise bounds", name);
+    src->top = src->bottom + height - 1;
+    if (!dpClimate(b, dim, settings)) return 0;
     if (dim == DIM_NETHER && src->climate && !src->tree) return netherPreset(b, src);
     return 1;
 }

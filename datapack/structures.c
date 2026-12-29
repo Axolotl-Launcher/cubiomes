@@ -156,6 +156,8 @@ static int vanillaRules(Builder *b)
         if (!dpStart(b, &s->start, NULL, type, vanillaTypes[i].variant)) return 0;
         if (s->start.roots) ss->modified[type] = 1;
     }
+    if (!dpResolveTag(b, "required_ocean_monument_surrounding",
+                      &ss->monumentSurroundings, &ss->modified[Monument])) return 0;
     if (ss->replaced[Village]) ss->modified[Outpost] = 1;
     // A change to either member affects the whole nether_complexes draw.
     if (ss->replaced[Fortress] || ss->replaced[Bastion])

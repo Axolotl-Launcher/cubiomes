@@ -150,11 +150,16 @@ templates referenced by starting pools. It does not expand custom buildings.
   index, use `getDataPackStronghold`. A zero result skips that individual
   position. Data pack IDs are local to the profile.
   Discard dependent caches, filters and selections when replacing a profile.
-- Jigsaw starts support absolute and uniform heights, rotated single and
+- Monuments check both the center biome and the 29-block surrounding
+  area using `#minecraft:required_ocean_monument_surrounding`.
+- Jigsaw starts resolve constant and uniform heights against the current
+  dimension's inclusive noise bounds, including `above_bottom` and
+  `below_top` anchors. They support rotated single and
   legacy single templates, empty elements, named anchors and Overworld
   `WORLD_SURFACE_WG` projection. Known vanilla pools use the versioned
   jigsaw tables. Profiles also resolve the 26.3+ abandoned camp tent
-  variants and start pool replacements on otherwise unchanged structures.
+  variants and replacements of either start pools or individual templates.
+  A template-only replacement preserves the original pool order and weights.
   Custom terrain, ocean-floor projection, unrecognized
   templates, duplicate named anchors and non-jigsaw generation checks may
   move or invalidate a start. Variant-specific vanilla terrain tests,

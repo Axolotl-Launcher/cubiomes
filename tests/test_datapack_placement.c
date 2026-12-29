@@ -302,11 +302,42 @@ static int test_mixed_codecs(void)
     return ret;
 }
 
+static int test_start_overrides(void)
+{
+    int ret = 0;
+    // A data-defined vanilla temperature makes Y=64 a cave biome here.
+    DataPack *dp = profile("{\"packs\":[{\"data/minecraft/worldgen/noise/temperature.json\":"
+        "{\"base_octave\":-10,\"octave_count\":6,\"base_amplitude\":1.2453007926713473,"
+        "\"amplitude_modifiers\":[1.5,0,1,0,0,0]}}]}", 1);
+    if (!dp) return 1;
+    ASSERT_TRUE(ret, isViableDataPackStructurePos(dp, Desert_Pyramid, 13952, -7568));
+    freeDataPack(dp);
+
+    // The vanilla pool must pick up template-only overrides as well.
+#define TOWER(N) "\"data/minecraft/structure/trail_ruins/tower/tower_" #N ".nbt\":[33,13,33]"
+    dp = profile("{\"packs\":[{" TOWER(1) "," TOWER(2) "," TOWER(3) "," TOWER(4) "," TOWER(5) "}]}", 1);
+#undef TOWER
+    if (!dp) return 1;
+    ASSERT_EQ(ret, getDataPackWarnings(dp), 0u);
+    ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Trail_Ruins, -3360, 2416), 0);
+    freeDataPack(dp);
+
+    // A matching center cannot substitute for the surrounding biome tag.
+    dp = profile("{\"packs\":[{\"data/minecraft/dimension/overworld.json\":{\"generator\":{"
+        "\"type\":\"noise\",\"biome_source\":{\"type\":\"fixed\",\"biome\":\"deep_ocean\"}}},"
+        "\"data/minecraft/tags/worldgen/biome/required_ocean_monument_surrounding.json\":"
+        "{\"replace\":true,\"values\":[\"river\"]}}]}", 1);
+    if (!dp) return 1;
+    ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Monument, 0, 0), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
 int main(void)
 {
     int ret = test_weighted(0,0) + test_weighted(1,0) + test_weighted(0,1);
     ret += test_exclusion() + test_rings() + test_vanilla_tags() + test_inherited_tags();
-    ret += test_vanilla_pools() + test_camp_biomes() + test_mixed_codecs();
+    ret += test_start_overrides() + test_vanilla_pools() + test_camp_biomes() + test_mixed_codecs();
     ret += check_ring_windows(MC_1_19_2) + check_ring_windows(MC_26_4);
     return ret != 0;
 }

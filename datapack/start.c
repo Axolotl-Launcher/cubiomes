@@ -1,7 +1,6 @@
 #include "structures.h"
 #include "../features/layout_internal.h"
 #include "../util.h"
-#include <limits.h>
 #include <stdio.h>
 
 static const struct {
@@ -20,19 +19,25 @@ static const struct {
     {"village/snowy/town_centers", Village, snowy_plains},
 };
 
-static int height(const cJSON *value, int *y)
+static int height(const cJSON *value, Height *y)
 {
-    int v;
-    if (dpInt(field(value, "absolute"), -4096, 4096, y)) return 1;
-    if (dpInt(field(value, "above_bottom"), 0, 4096, &v)) {
-        *y = v - 64;
-        return 1;
+    if (dpInt(field(value, "absolute"), -4096, 4096, &y->value)) {
+        y->kind = ABSOLUTE_Y;
+    } else if (dpInt(field(value, "above_bottom"), 0, 4096, &y->value)) {
+        y->kind = ABOVE_BOTTOM;
+    } else if (dpInt(field(value, "below_top"), 0, 4096, &y->value)) {
+        y->kind = BELOW_TOP;
+    } else {
+        return 0;
     }
-    if (dpInt(field(value, "below_top"), 0, 4096, &v)) {
-        *y = 319 - v;
-        return 1;
-    }
-    return 0;
+    return 1;
+}
+
+static int resolveHeight(const BiomeSource *src, Height height)
+{
+    if (height.kind == ABOVE_BOTTOM) return src->bottom + height.value;
+    if (height.kind == BELOW_TOP) return src->top - height.value;
+    return height.value;
 }
 
 static int vector(const cJSON *v, int min, int max, Pos3 *pos)
@@ -43,20 +48,8 @@ static int vector(const cJSON *v, int min, int max, Pos3 *pos)
         dpInt(v->child->next->next, min, max, &pos->z);
 }
 
-static int template(Builder *b, Root *root, const cJSON *v, const char *anchor)
+static int readTemplate(Builder *b, Root *root, const Resource *r, const char *anchor)
 {
-    const char *type = string(field(v, "element_type"));
-    if (vanilla(type, "empty_pool_element")) {
-        root->empty = 1;
-        return 1;
-    }
-    const char *name = string(field(v, "location"));
-    Resource *r = dpGet(b, DP_REG_TEMPLATE, name);
-    if (!r || !(vanilla(type, "single_pool_element") || vanilla(type, "legacy_single_pool_element"))) {
-        root->estimated = 1;
-        b->pack->warnings |= DP_START;
-        return 1;
-    }
     Pos3 size;
     if (!vector(cJSON_IsArray(r->json) ? r->json : field(r->json, "size"), 1, 512, &size))
         return dpFail(b, "Invalid template size", r->name);
@@ -74,6 +67,23 @@ static int template(Builder *b, Root *root, const cJSON *v, const char *anchor)
         }
     }
     return 1;
+}
+
+static int template(Builder *b, Root *root, const cJSON *v, const char *anchor)
+{
+    const char *type = string(field(v, "element_type"));
+    if (vanilla(type, "empty_pool_element")) {
+        root->empty = 1;
+        return 1;
+    }
+    const char *name = string(field(v, "location"));
+    Resource *r = dpGet(b, DP_REG_TEMPLATE, name);
+    if (!r || !(vanilla(type, "single_pool_element") || vanilla(type, "legacy_single_pool_element"))) {
+        root->estimated = 1;
+        b->pack->warnings |= DP_START;
+        return 1;
+    }
+    return readTemplate(b, root, r, anchor);
 }
 
 static int pool(Builder *b, Start *s, const Resource *r, const char *anchor)
@@ -100,16 +110,64 @@ static int jigsawType(int type)
         type == Trial_Chambers || type == Trail_Ruins || type == Bastion;
 }
 
+// An NBT replacement can change a footprint without replacing the pool JSON.
+// Retain the built-in fast path when every choice still uses vanilla metadata.
+static int builtin(Builder *b, Start *s, int type, int variant, const char *anchor, int custom)
+{
+    LayoutRoot item;
+    int mc = b->pack->mc;
+    int count = type == Abandoned_Camp ? 10 : layoutStartRoot(mc, type, variant, 0, &item);
+    if (!count) {
+        if (custom) {
+            s->estimated = 1;
+            b->pack->warnings |= DP_START;
+        }
+        return 1;
+    }
+    const char *camp = type == Abandoned_Camp ? biome2str(mc, variant) : NULL;
+    if (type == Abandoned_Camp && !camp) return dpFail(b, "Unknown camp biome", NULL);
+    for (int i = 0; i < count; i++) {
+        char id[DP_ID];
+        if (camp) {
+            snprintf(id, sizeof(id), "abandoned_camp/tent/%s/tent_%s_%d", camp, camp, i+1);
+            item = (LayoutRoot){id, i == 2 || i == 7 ? 6 : 8, 8, {0}};
+        } else {
+            layoutStartRoot(mc, type, variant, i, &item);
+        }
+        Resource *r = dpGet(b, DP_REG_TEMPLATE, item.name);
+        if (!s->roots) {
+            if (!r && !custom) continue;
+            s->roots = dpAlloc(b, count, sizeof(*s->roots));
+            if (!s->roots) return 0;
+            s->type = 0;
+            s->count = s->total = count;
+            // Restart to include the unchanged choices before the first replacement.
+            if (i) { i = -1; continue; }
+        }
+        Root *root = s->roots + i;
+        root->weight = 1;
+        if (r) {
+            if (!readTemplate(b, root, r, anchor)) return 0;
+            s->estimated |= root->estimated;
+        } else {
+            root->x = item.x;
+            root->z = item.z;
+            if (anchor) root->anchor = item.anchor;
+        }
+    }
+    return 1;
+}
+
 static int defaultStart(Builder *b, Start *s, int type, int variant)
 {
     s->type = type;
     s->village = variant;
     s->project = type == Trail_Ruins || type == Village || type == Outpost || type == Abandoned_Camp;
-    s->minY = type == Trail_Ruins ? -15 : type == Ancient_City ? -27 : type == Bastion ? 33 : 0;
+    s->minY.value = type == Trail_Ruins ? -15 : type == Ancient_City ? -27 : type == Bastion ? 33 : 0;
     if (type == Trial_Chambers) {
         s->uniform = 1;
-        s->minY = -40;
-        s->maxY = -20;
+        s->minY.value = -40;
+        s->maxY.value = -20;
     }
     // Overriding a vanilla pool does not require also replacing its structure.
     Resource *r = NULL;
@@ -128,10 +186,12 @@ static int defaultStart(Builder *b, Start *s, int type, int variant)
         }
     } else {
         s->estimated = 1;
+        return 1;
     }
-    if (!r) return 1;
+    const char *anchor = type == Ancient_City ? "minecraft:city_anchor" : NULL;
+    if (!r) return builtin(b, s, type, variant, anchor, 0);
     s->type = 0;
-    return pool(b, s, r, type == Ancient_City ? "minecraft:city_anchor" : NULL);
+    return pool(b, s, r, anchor);
 }
 
 int dpStart(Builder *b, Start *s, const cJSON *def, int type, int variant)
@@ -148,7 +208,9 @@ int dpStart(Builder *b, Start *s, const cJSON *def, int type, int variant)
         s->uniform = 1;
         if (field(v, "value")) v = field(v, "value");
         if (!height(field(v, "min_inclusive"), &s->minY) ||
-            !height(field(v, "max_inclusive"), &s->maxY) || s->minY > s->maxY)
+            !height(field(v, "max_inclusive"), &s->maxY) ||
+            (s->minY.kind == s->maxY.kind && (s->minY.kind == BELOW_TOP ?
+                s->minY.value < s->maxY.value : s->minY.value > s->maxY.value)))
             return dpFail(b, "Invalid uniform start height", NULL);
     } else if (!height(v, &s->minY)) {
         return dpFail(b, "Unsupported start height", string(field(v, "type")));
@@ -171,58 +233,49 @@ int dpStart(Builder *b, Start *s, const cJSON *def, int type, int variant)
         const char *prefix = "abandoned_camp/tent/";
         if (!strncmp(id, prefix, strlen(prefix)) && isViableFeatureBiome(b->pack->mc,
                 Abandoned_Camp, dpBiomeId(b->pack, id+strlen(prefix)))) {
-            s->type = Abandoned_Camp;
-            return 1;
+            return builtin(b, s, Abandoned_Camp, dpBiomeId(b->pack, id+strlen(prefix)), NULL, 1);
         }
     }
     for (size_t i = 0; i < sizeof(builtinPools)/sizeof(*builtinPools); i++) {
         if (!vanilla(name, builtinPools[i].pool)) continue;
         int t = builtinPools[i].type;
-        // Reuse the versioned vanilla pool and rotation draw only when the
-        // height provider consumes the same RNG calls before the pool draw.
-        if ((t == Trial_Chambers) != s->uniform ||
-            (t == Trial_Chambers && (s->minY != -40 || s->maxY != -20)) ||
-            (t == Ancient_City ? !vanilla(anchor, "city_anchor") : anchor != NULL))
-            break;
-        s->type = t;
-        s->village = builtinPools[i].village;
-        return 1;
+        if (anchor && (t != Ancient_City || !vanilla(anchor, "city_anchor"))) break;
+        return builtin(b, s, t, builtinPools[i].village, anchor, 1);
     }
     b->pack->warnings |= DP_START;
     s->estimated = 1;
     return 1;
 }
 
-static int surface(void *context, int x, int z)
-{
-    return dpHeight(context, x, z);
-}
-
 static int center(DataPack *dp, const Start *s, int x, int z, Pos3 *pos)
 {
     uint64_t seed = dp->generator.seed;
     *pos = (Pos3){x+8, 64, z+8};
-    int project = s->project, y = s->minY;
+    const BiomeSource *src = &dp->source[dp->generator.dim+1];
+    int project = s->project, y = resolveHeight(src, s->minY);
     if (jigsawType(s->type)) {
         StructureVariant variant = {.biome = s->village};
-        JigsawOptions options = {.data = dp, .height = surface, .flags = dp->flags};
-        if (!getJigsawStart(pos, s->type, &variant, dp->mc, seed, x, z, &options)) return 0;
-        if (s->type == Trial_Chambers) return 1;
-        if (s->type == Outpost || s->type == Trail_Ruins || s->type == Village) {
-            if (s->type == Trail_Ruins) pos->y += 15;
-            if (project) y += pos->y;
-            project = 0;
-        }
+        // Only unmodified vanilla starts use this shortcut. Data-defined
+        // starts below sample their own height before drawing the rotation.
+        JigsawOptions options = {.flags = dp->flags};
+        return getJigsawStart(pos, s->type, &variant, dp->mc, seed, x, z, &options);
     } else if (s->type == Fortress) {
         // NetherFortressStructure tests the chunk origin at Y 64.
         *pos = (Pos3){x, 64, z};
         return 1;
     } else if (s->type && s->type != Abandoned_Camp) {
-        // Vanilla non-jigsaw structures use their standard surface slice.
+        // Use the same sampling positions as isViableStructurePos.
+        if (s->type == Mansion) *pos = (Pos3){x+7, src->top, z+7};
+        else if (s->type == Monument) pos->y = 36;
+        else if (dp->generator.dim == DIM_OVERWORLD) pos->y = src->top;
         return 1;
     } else {
         uint64_t rng = chunkGenerateRnd(seed, x >> 4, z >> 4);
-        if (s->uniform) y += nextInt(&rng, s->maxY - s->minY + 1);
+        if (s->uniform) {
+            int top = resolveHeight(src, s->maxY);
+            if (top < y) return 0;
+            y += nextInt(&rng, top - y + 1);
+        }
         if (s->type == Abandoned_Camp) {
             *pos = campCenter(x, z, &rng);
         } else if (s->roots) {
@@ -236,9 +289,8 @@ static int center(DataPack *dp, const Start *s, int x, int z, Pos3 *pos)
         }
     }
     if (project && dp->generator.dim == DIM_OVERWORLD) {
-        int height = dpHeight(dp, pos->x, pos->z);
-        if (height == INT32_MIN) return 0;
-        y += height;
+        JgSurface *surface = layoutSurface(dp->mc, dp->flags, seed);
+        y += jigsawSurfaceY(surface, pos->x, pos->z);
     }
     pos->y = y;
     return 1;
@@ -249,10 +301,22 @@ int dpAccept(DataPack *dp, const Structure *s, int x, int z)
     int dim = dp->generator.dim;
     if (!(s->dims & (1u << (dim+1)))) return 0;
     const BiomeSource *src = &dp->source[dim+1];
-    if (src->fixed != none && !s->start.roots)
-        return hasBiome(&s->biomes, src->fixed);
+    if (src->fixed != none && !s->start.roots) {
+        if (!hasBiome(&s->biomes, src->fixed)) return 0;
+        return s->start.type != Monument ||
+            hasBiome(&dp->structures->monumentSurroundings, src->fixed);
+    }
     Pos3 at;
     if (!center(dp, &s->start, x, z, &at)) return 0;
     int biome = getDataPackBiomeAt(dp, 4, at.x>>2, at.y>>2, at.z>>2);
-    return hasBiome(&s->biomes, biome);
+    if (!hasBiome(&s->biomes, biome)) return 0;
+    if (s->start.type == Monument) {
+        // Match areBiomesViable at sea level minus the 29-block radius.
+        for (int qz = (at.z-29)>>2; qz <= (at.z+29)>>2; qz++)
+            for (int qx = (at.x-29)>>2; qx <= (at.x+29)>>2; qx++) {
+                int neighbor = getDataPackBiomeAt(dp, 4, qx, (63-29)>>2, qz);
+                if (!hasBiome(&dp->structures->monumentSurroundings, neighbor)) return 0;
+            }
+    }
+    return 1;
 }

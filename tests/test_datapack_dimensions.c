@@ -229,8 +229,43 @@ static int test_work_limit(void)
     return ret;
 }
 
+static int test_start_heights(void)
+{
+#define START(POOL,HEIGHT) "\"data/demo/worldgen/structure/check.json\":{\"type\":\"jigsaw\"," \
+    "\"biomes\":\"demo:warm\",\"start_pool\":\"" POOL "\",\"start_height\":" HEIGHT "}," \
+    "\"data/demo/worldgen/structure_set/check.json\":{\"structures\":[{" \
+    "\"structure\":\"demo:check\",\"weight\":1}],\"placement\":{\"type\":\"random_spread\"," \
+    "\"spacing\":1,\"separation\":0,\"salt\":1}}"
+#define TEMP_AT(Y) "{\"temperature\":{\"type\":\"sub\",\"left\":\"minecraft:y\",\"right\":" #Y "}}}"
+#define NETHER_CHECK(H) PACK(BIOMES "," DIMENSION("the_nether") "," ROUTER("nether") TEMP_AT(32) "," \
+    START("minecraft:bastion/starts",H))
+    const char *cases[] = {
+        NETHER_CHECK("{\"above_bottom\":64}"),
+        NETHER_CHECK("{\"below_top\":112}"),
+        NETHER_CHECK("{\"type\":\"uniform\",\"min_inclusive\":{\"above_bottom\":64},"
+            "\"max_inclusive\":{\"below_top\":63}}"),
+        PACK(BIOMES "," DIMENSION("overworld") "," ROUTER("overworld") TEMP_AT(0) ","
+            START("minecraft:trial_chambers/chamber/end",
+                "{\"type\":\"uniform\",\"min_inclusive\":{\"absolute\":-40},"
+                "\"max_inclusive\":{\"absolute\":-20}},\"project_start_to_heightmap\":\"WORLD_SURFACE_WG\""))
+    };
+#undef NETHER_CHECK
+#undef TEMP_AT
+#undef START
+    int ret = 0;
+    for (int i = 0; i < 4; i++) {
+        DataPack *dp = load(cases[i]);
+        if (!dp) return 1;
+        ASSERT_NONZERO(ret, applyDataPackSeed(dp, i < 3 ? DIM_NETHER : DIM_OVERWORLD, 12345));
+        ASSERT_EQ(ret, getDataPackWarnings(dp), 0u);
+        ASSERT_EQ(ret, getDataPackStarts(dp, 0, 0, 15, 15, -1, NULL, 0), i != 1);
+        freeDataPack(dp);
+    }
+    return ret;
+}
+
 int main(void)
 {
-    return (test_positions() + test_default_sources() + test_nether_selection() +
+    return (test_start_heights() + test_positions() + test_default_sources() + test_nether_selection() +
         test_noise_bindings() + test_slices() + test_work_limit()) != 0;
 }

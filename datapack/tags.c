@@ -82,6 +82,9 @@ static int base(Builder *b, const char *name, int depth, BiomeSet *out, int *cha
         addBuiltins(mc, out, groups[i].ids);
         return 1;
     }
+    if (equal(name, "required_ocean_monument_surrounding"))
+        return resolve(b, "is_ocean", 1, depth+1, out, changed) &&
+            resolve(b, "is_river", 1, depth+1, out, changed);
     int type = -1;
     if (!strncmp(name, "has_structure/", 14)) {
         const char *id = name+14;

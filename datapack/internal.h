@@ -3,7 +3,6 @@
 
 #include "../datapack.h"
 #include "../finders.h"
-#include "../features/jigsaw_surface.h"
 #include "../loot/cjson/cJSON.h"
 #include <stdint.h>
 #include <string.h>
@@ -51,6 +50,7 @@ typedef struct {
     ClimateTree *tree;
     Climate *climate;
     int fixed;  // none for multi_noise / vanilla
+    int bottom, top; // inclusive noise generation bounds
     BiomeSet possible;
 } BiomeSource;
 
@@ -121,5 +121,4 @@ void dpSampleClimate(const DataPack *dp, int64_t np[6], int x, int y, int z);
 int dpStructures(Builder *b);
 int dpTag(Builder *b, const cJSON *biomes, BiomeSet *out);
 int dpBounds(int x, int z);
-int dpHeight(DataPack *dp, int x, int z);
 #endif
