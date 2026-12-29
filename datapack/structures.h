@@ -63,7 +63,7 @@ struct Structures {
 
 const char *dpSetName(int type);
 int dpStructureType(const char *name, int *village);
-int dpResolveTag(Builder *b, const char *name, BiomeSet *out);
+int dpResolveTag(Builder *b, const char *name, BiomeSet *out, int *changed);
 int dpStart(Builder *b, Start *start, const cJSON *def, int type, int variant);
 int dpAccept(DataPack *dp, const Structure *s, int x, int z);
 int dpPlacement(Builder *b, Placement *p, const cJSON *v, int depth);

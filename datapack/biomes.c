@@ -47,8 +47,11 @@ static int builtin(int mc, const char *name)
 int dpBiomeId(const DataPack *dp, const char *name)
 {
     if (!name) return none;
-    for (int i = 0; i < 256; i++)
-        if (dp->biomes[i] && equal(dp->biomes[i], name)) return i;
+    for (int i = 0; i < 256; i++) {
+        const char *id = dp->biomes[i];
+        if (id && (equal(id, name) || (!strncmp(id, "minecraft:", 10) && vanilla(name, id+10))))
+            return i;
+    }
     return builtin(dp->mc, name);
 }
 
@@ -206,10 +209,16 @@ static int biomeSource(Builder *b, int dim, const cJSON *source)
         insertBiome(&src->possible, src->fixed);
         return 1;
     }
-    if (source && !(dim == DIM_END && typeIs(source, "the_end"))) {
-        if (!typeIs(source, "multi_noise") || dim == DIM_END)
+    if (dim == DIM_END) {
+        if (source && !typeIs(source, "the_end"))
             return dpFail(b, "Unsupported biome source", string(field(source, "type")));
-        const char *preset = string(field(source, "preset"));
+    } else {
+        if (source && !typeIs(source, "multi_noise"))
+            return dpFail(b, "Unsupported biome source", string(field(source, "type")));
+        // A pack can replace the named parameters without replacing any
+        // dimension or world preset that refers to those parameters.
+        const char *fallback = dim == DIM_OVERWORLD ? "overworld" : "nether";
+        const char *preset = source ? string(field(source, "preset")) : fallback;
         const cJSON *entries = field(source, "biomes");
         if (preset) {
             const Resource *params = dpGet(b, DP_REG_PARAMETERS, preset);
@@ -220,7 +229,7 @@ static int biomeSource(Builder *b, int dim, const cJSON *source)
             }
         }
         if (entries) return distribution(b, src, entries);
-        if (!vanilla(preset, dim == DIM_OVERWORLD ? "overworld" : "nether"))
+        if (!vanilla(preset, fallback))
             return dpFail(b, "Unsupported multi_noise preset", preset);
     }
     for (int id = 0; id < 256; id++)
@@ -248,6 +257,15 @@ int dpBiomes(Builder *b, const cJSON *snapshot)
         return dpFail(b, "Unknown world preset", preset);
     const cJSON *dimensions = world ? field(world->json, "dimensions") : NULL;
     if (world && !cJSON_IsObject(dimensions)) return dpFail(b, "Missing dimensions", world->name);
+    const cJSON *saved = field(snapshot, "dimensions");
+    const cJSON *sources[] = {dimensions, saved};
+    for (int i = 0; i < 2; i++) {
+        if (sources[i] && !cJSON_IsObject(sources[i])) return dpFail(b, "Invalid dimensions", NULL);
+        const cJSON *d;
+        cJSON_ArrayForEach(d, sources[i])
+            if (!vanilla(d->string, "the_nether") && !vanilla(d->string, "overworld") &&
+                !vanilla(d->string, "the_end")) dp->warnings |= DP_DIMENSION;
+    }
     for (int i = 0; i < b->count; i++) {
         const Resource *r = b->resources+i;
         if (r->type == DP_REG_DIMENSION && !equal(r->name, ids[0]) && !equal(r->name, ids[1]) &&
@@ -256,7 +274,7 @@ int dpBiomes(Builder *b, const cJSON *snapshot)
     for (int dim = -1; dim <= 1; dim++) {
         const char *id = ids[dim+1];
         const Resource *r = dpGet(b, DP_REG_DIMENSION, id);
-        const cJSON *def = dimension(field(snapshot, "dimensions"), id);
+        const cJSON *def = dimension(saved, id);
         if (!def) def = r ? r->json : dimension(dimensions, id);
         const cJSON *gen = field(def, "generator");
         const cJSON *source = field(gen, "biome_source");

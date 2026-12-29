@@ -125,8 +125,7 @@ static int vanillaRules(Builder *b)
         if (!copy) return 0;
         s->id = strcpy(copy, id);
         snprintf(tag, sizeof(tag), "has_structure/%s", vanillaTypes[i].tag ? vanillaTypes[i].tag : name);
-        if (!dpResolveTag(b, tag, &s->biomes)) return 0;
-        if (dpGet(b, DP_REG_BIOME_TAG, tag)) ss->modified[type] = 1;
+        if (!dpResolveTag(b, tag, &s->biomes, &ss->modified[type])) return 0;
         s->dims = dimensions(dp, &s->biomes);
         if (!dpStart(b, &s->start, NULL, type, vanillaTypes[i].variant)) return 0;
     }

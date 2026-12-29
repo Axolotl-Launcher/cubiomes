@@ -132,9 +132,45 @@ static int test_vanilla_tags(void)
     return ret;
 }
 
+static int test_inherited_tags(void)
+{
+    int ret = 0;
+    // Neither the structure nor its direct tag was changed. Make the nested
+    // tags the only reason the vanilla shortcut is inapplicable.
+    DataPack *dp = profile("{\"packs\":[{"
+        "\"data/minecraft/tags/worldgen/biome/is_beach.json\":{\"replace\":true,\"values\":[]},"
+        "\"data/minecraft/tags/worldgen/biome/is_deep_ocean.json\":{\"replace\":true,\"values\":[]},"
+        "\"data/minecraft/tags/worldgen/biome/is_ocean.json\":{\"replace\":true,\"values\":[]}}]}", 1);
+    if (!dp) return 1;
+    ASSERT_TRUE(ret, !hasDataPackBiomeSource(dp, DIM_OVERWORLD));
+    int beaches = 0, seas = 0;
+    Generator g;
+    setupGenerator(&g, MC_26_4, 0);
+    applySeed(&g, DIM_OVERWORLD, 12345);
+    for (int i = -64; i < 64; i++) {
+        int x = 64*i, z = -96*i;
+        beaches += !!isViableStructurePos(Treasure, &g, x, z, 0);
+        seas += !!isViableStructurePos(Shipwreck, &g, x, z, 0);
+        ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Treasure, x, z), 0);
+        ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Shipwreck, x, z), 0);
+    }
+    ASSERT_TRUE(ret, beaches && seas);
+    freeDataPack(dp);
+    dp = profile("{\"packs\":[{" FIXED ","
+        "\"data/minecraft/tags/worldgen/biome/is_deep_ocean.json\":{\"values\":[\"plains\"]},"
+        "\"data/minecraft/tags/worldgen/biome/is_overworld.json\":{\"replace\":true,\"values\":[]}}]}", 1);
+    if (!dp) return 1;
+    int x, z;
+    ASSERT_TRUE(ret, isViableDataPackStructurePos(dp, Shipwreck, 0, 0));
+    ASSERT_TRUE(ret, isViableDataPackStructurePos(dp, Monument, 0, 0));
+    ASSERT_EQ(ret, getDataPackStronghold(dp, 0, &x, &z), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
 int main(void)
 {
     int ret = test_weighted(0,0) + test_weighted(1,0) + test_weighted(0,1);
-    ret += test_exclusion() + test_rings() + test_vanilla_tags();
+    ret += test_exclusion() + test_rings() + test_vanilla_tags() + test_inherited_tags();
     return ret != 0;
 }

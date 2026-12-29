@@ -64,6 +64,7 @@ int getDataPackBiomeAt(const DataPack *pack, int scale, int x, int y, int z);
 int getDataPackStarts(DataPack *pack, int x0, int z0, int x1, int z1,
         int structure, DataPackStart *out, int capacity);
 /// Return a vanilla stronghold stair position, adjusting for preferred biome tags.
+/// Iterate indices 0..127. A zero result may be an individual biome rejection.
 int getDataPackStronghold(DataPack *pack, int index, int *x, int *z);
 /// For vanilla candidates returned by getStructurePos. Suppresses sets
 /// replaced by the pack, and applies the active biome source and tags.

@@ -33,34 +33,65 @@ static const struct {
     {"has_structure/end_city", {end_highlands, end_midlands, none}},
 };
 
-static int resolve(Builder *b, const char *name, int required, int depth, BiomeSet *out);
+// Keep references intact. Replacing is_beach also changes the beach
+// shipwreck rule, even if the pack never defines a structure tag.
+static const struct {
+    const char *structure;
+    const char *members[9];
+    int ids[17];
+} composites[] = {
+    {"buried_treasure", {"is_beach"}, {none}},
+    {"shipwreck_beached", {"is_beach"}, {none}},
+    {"shipwreck", {"is_ocean"}, {none}},
+    {"stronghold", {"is_overworld"}, {none}},
+    {"mineshaft_mesa", {"is_badlands"}, {none}},
+    {"ocean_monument", {"is_deep_ocean"}, {none}},
+    {"ruined_portal_nether", {"is_nether"}, {none}},
+    {"ruined_portal_ocean", {"is_ocean"}, {none}},
+    {"ruined_portal_jungle", {"is_jungle"}, {none}},
+    {"nether_fortress", {"is_nether"}, {none}},
+    {"pillager_outpost", {"is_mountain"}, {desert, plains, savanna, snowy_plains, taiga, grove, none}},
+    {"ruined_portal_mountain", {"is_badlands", "is_hill", "is_mountain"},
+        {savanna_plateau, windswept_savanna, stony_shore, none}},
+    {"ruined_portal_standard", {"is_beach", "is_river", "is_taiga", "is_forest"},
+        {mushroom_fields, ice_spikes, dripstone_caves, lush_caves, ice_caves, sulfur_caves,
+         savanna, snowy_plains, plains, sunflower_plains, none}},
+    {"mineshaft", {"is_ocean", "is_river", "is_beach", "is_mountain", "is_hill", "is_taiga",
+        "is_jungle", "is_forest"}, {stony_shore, mushroom_fields, ice_spikes, windswept_savanna,
+        desert, savanna, snowy_plains, plains, sunflower_plains, swamp, mangrove_swamp,
+        savanna_plateau, dripstone_caves, lush_caves, sulfur_caves, ice_caves, none}},
+};
 
-static int base(Builder *b, const char *name, int depth, BiomeSet *out)
+static int resolve(Builder *b, const char *name, int required, int depth, BiomeSet *out, int *changed);
+
+static void addBuiltins(int mc, BiomeSet *out, const int *ids)
+{
+    for (int j = 0; ids[j] != none; j++)
+        if (biomeExists(mc, ids[j])) insertBiome(out, ids[j]);
+}
+
+static int base(Builder *b, const char *name, int depth, BiomeSet *out, int *changed)
 {
     if (!name) return 0;
     if (!strncmp(name, "minecraft:", 10)) name += 10;
     if (strchr(name, ':')) return 0;
     int mc = b->pack->mc;
+    if (mc < MC_26_4 && equal(name, "is_cave")) return 0;
     for (size_t i = 0; i < sizeof(groups)/sizeof(*groups); i++) {
         if (!equal(name, groups[i].name)) continue;
-        for (int j = 0; groups[i].ids[j] != none; j++) {
-            int id = groups[i].ids[j];
-            if (biomeExists(mc, id)) insertBiome(out, id);
-        }
+        addBuiltins(mc, out, groups[i].ids);
         return 1;
     }
-    static const struct { const char *name, *tag; } links[] = {
-        {"buried_treasure", "is_beach"}, {"shipwreck_beached", "is_beach"},
-        {"shipwreck", "is_ocean"}, {"stronghold", "is_overworld"},
-        {"mineshaft_mesa", "is_badlands"}, {"ocean_monument", "is_deep_ocean"},
-        {"ruined_portal_nether", "is_nether"}, {"ruined_portal_ocean", "is_ocean"},
-        {"ruined_portal_jungle", "is_jungle"}, {"nether_fortress", "is_nether"}
-    };
     int type = -1;
     if (!strncmp(name, "has_structure/", 14)) {
         const char *id = name+14;
-        for (size_t i = 0; i < sizeof(links)/sizeof(*links); i++)
-            if (equal(links[i].name, id)) return resolve(b, links[i].tag, 1, depth+1, out);
+        for (size_t i = 0; i < sizeof(composites)/sizeof(*composites); i++) {
+            if (!equal(composites[i].structure, id)) continue;
+            addBuiltins(mc, out, composites[i].ids);
+            for (int j = 0; composites[i].members[j]; j++)
+                if (!resolve(b, composites[i].members[j], 1, depth+1, out, changed)) return 0;
+            return 1;
+        }
         if (!strncmp(id, "abandoned_camp_", 15)) {
             insertBiome(out, dpBiomeId(b->pack, id+15));
             return 1;
@@ -75,13 +106,12 @@ static int base(Builder *b, const char *name, int depth, BiomeSet *out)
     int dim = equal(name, "is_overworld") ? DIM_OVERWORLD :
         equal(name, "is_nether") ? DIM_NETHER : equal(name, "is_end") ? DIM_END : 2;
     if (type < 0 && !oceanTag && !deepTag && !strongholdTag && dim == 2) return 0;
-    if (oceanTag && !resolve(b, "is_deep_ocean", 1, depth+1, out)) return 0;
+    if (oceanTag && !resolve(b, "is_deep_ocean", 1, depth+1, out, changed)) return 0;
     for (int i = 0; i < 256; i++) {
         if (!biomeExists(mc, i)) continue;
         int match = dim != 2 ? (dim == DIM_OVERWORLD ? isOverworld(mc, i) : getDimension(i) == dim) :
             oceanTag ? isShallowOcean(i) : deepTag ? isDeepOcean(i) :
             strongholdTag ? isStrongholdBiome(mc, i) : isViableFeatureBiome(mc, type, i);
-        if (type == Mineshaft && isMesa(i)) match = 0;
         if (match) insertBiome(out, i);
     }
     return 1;
@@ -93,21 +123,22 @@ static int member(Builder *b, const cJSON *value, int depth, BiomeSet *out)
     const char *name = string(cJSON_IsObject(value) ? field(value, "id") : value);
     if (!name || !name[0] || strlen(name) >= DP_ID)
         return dpFail(b, "Invalid biome tag member", name);
-    if (name[0] == '#') return resolve(b, name+1, required, depth+1, out);
+    if (name[0] == '#') return resolve(b, name+1, required, depth+1, out, NULL);
     int id = dpBiomeId(b->pack, name);
     if (id == none && required) b->pack->warnings |= DP_BIOME_TAG;
     insertBiome(out, id);
     return 1;
 }
 
-static int resolve(Builder *b, const char *name, int required, int depth, BiomeSet *out)
+static int resolve(Builder *b, const char *name, int required, int depth, BiomeSet *out, int *changed)
 {
     if (depth >= DP_MAX_DEPTH) return dpFail(b, "Biome tag nesting too deep", name);
     Resource *r = dpGet(b, DP_REG_BIOME_TAG, name);
     if (!r) {
-        if (!base(b, name, depth, out) && required) b->pack->warnings |= DP_BIOME_TAG;
+        if (!base(b, name, depth, out, changed) && required) b->pack->warnings |= DP_BIOME_TAG;
         return !b->failed;
     }
+    if (changed) *changed = 1;
     if (r->busy) return dpFail(b, "Circular biome tag", name);
     BiomeSet *set = r->compiled;
     if (!set) {
@@ -117,7 +148,7 @@ static int resolve(Builder *b, const char *name, int required, int depth, BiomeS
         const Resource *first = r;
         while (!cJSON_IsTrue(field(first->json, "replace")) && first != b->resources &&
                first[-1].type == DP_REG_BIOME_TAG && equal(first[-1].name, r->name)) first--;
-        if (!cJSON_IsTrue(field(first->json, "replace"))) base(b, r->name, depth, set);
+        if (!cJSON_IsTrue(field(first->json, "replace"))) base(b, r->name, depth, set, NULL);
         for (const Resource *v = first; v <= r; v++) {
             const cJSON *list = field(v->json, "values"), *item;
             if (!cJSON_IsArray(list)) return dpFail(b, "Invalid biome tag", name);
@@ -131,9 +162,9 @@ static int resolve(Builder *b, const char *name, int required, int depth, BiomeS
     return !b->failed;
 }
 
-int dpResolveTag(Builder *b, const char *name, BiomeSet *out)
+int dpResolveTag(Builder *b, const char *name, BiomeSet *out, int *changed)
 {
-    return resolve(b, name, 1, 0, out);
+    return resolve(b, name, 1, 0, out, changed);
 }
 
 int dpTag(Builder *b, const cJSON *biomes, BiomeSet *out)

@@ -82,7 +82,9 @@ templates referenced by starting pools. It does not expand custom buildings.
 
 - Java 1.18 and later can use `fixed` and explicit `multi_noise` biome sources.
   Registering a biome alone never inserts it into a vanilla distribution.
-  Climate points support scalar and interval parameters and offset penalties.
+  Replacing a default named parameter list also affects its implicit
+  dimension. Climate points support scalar and interval parameters and
+  offset penalties.
   A bounding-box tree prunes distant entries. Equal distances prefer the
   first entry in the list. The game can pick a different tied point due to
   its traversal order and last-result cache. Upper bounds follow the 26.4
@@ -113,7 +115,11 @@ templates referenced by starting pools. It does not expand custom buildings.
 - Keep the usual vanilla `getStructurePos` and terrain checks. Substitute
   `isViableDataPackStructurePos` for the biome check and
   `getDataPackStronghold` for vanilla ring positions. Overridden sets only
-  appear in the data pack results. Data pack IDs are local to the profile.
+  appear in the data pack results. Nested tag changes propagate to
+  vanilla structure tags. For example, replacing `#minecraft:is_beach`
+  changes beached shipwrecks and buried treasure. Query all 128 vanilla
+  stronghold indices, skipping individual rejected positions. Data pack
+  IDs are local to the profile.
   Discard dependent caches, filters and selections when replacing a profile.
 - Jigsaw starts support absolute and uniform heights, rotated single and
   legacy single templates, empty elements, named anchors and Overworld

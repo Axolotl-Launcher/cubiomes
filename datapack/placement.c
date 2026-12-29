@@ -19,7 +19,7 @@ int dpVanillaRings(Builder *b, Placement *p)
     p->spread = 3;
     p->frequency = 1;
     p->vanilla = Stronghold;
-    return dpResolveTag(b, "stronghold_biased_to", &p->preferred) && allocateRings(b, p);
+    return dpResolveTag(b, "stronghold_biased_to", &p->preferred, NULL) && allocateRings(b, p);
 }
 
 static Placement *otherSet(Builder *b, const char *name, int depth)
@@ -255,7 +255,11 @@ int getDataPackStronghold(DataPack *dp, int index, int *x, int *z)
         (unsigned)index >= 128 || dp->structures->replaced[Stronghold]) return 0;
     Placement *p = dp->structures->strongholds;
     if (!dpRings(dp, p)) return 0;
-    *x = p->rings[index].x * 16 + 4;
-    *z = p->rings[index].z * 16 + 4;
+    int x0 = p->rings[index].x * 16;
+    int z0 = p->rings[index].z * 16;
+    if ((dp->structures->modified[Stronghold] || hasDataPackBiomeSource(dp, DIM_OVERWORLD)) &&
+        !isViableDataPackStructurePos(dp, Stronghold, x0, z0)) return 0;
+    *x = x0 + 4;
+    *z = z0 + 4;
     return 1;
 }

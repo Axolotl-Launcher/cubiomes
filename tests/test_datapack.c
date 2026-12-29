@@ -249,6 +249,27 @@ static int test_edges(void)
     return ret;
 }
 
+static int test_default_parameters(void)
+{
+    DataPack *dp = load(PACK("\"data/minecraft/worldgen/biome/custom.json\":{},"
+        "\"data/minecraft/worldgen/multi_noise_biome_source_parameter_list/overworld.json\":"
+        "{\"biomes\":[" POINT("custom",0,0,0,0,0,0) "]},"
+        "\"data/minecraft/worldgen/multi_noise_biome_source_parameter_list/nether.json\":"
+        "{\"lithostitched:biomes\":[" POINT("minecraft:custom",0,0,0,0,0,0) "]}"));
+    if (!dp) return 1;
+    int ret = 0;
+    int id = biomeId(dp, "minecraft:custom");
+    ASSERT_TRUE(ret, id != none);
+    ASSERT_EQ(ret, getDataPackBiomeDims(dp, id), 3u);
+    ASSERT_EQ(ret, getDataPackWarnings(dp), 0u);
+    for (int dim = DIM_NETHER; dim <= DIM_OVERWORLD; dim++) {
+        ASSERT_TRUE(ret, applyDataPackSeed(dp, dim, 9));
+        ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, -40, 12, 234), id);
+    }
+    freeDataPack(dp);
+    return ret;
+}
+
 static int test_preset(void)
 {
     const char *json = "{\"preset\":\"p:test\",\"packs\":[{" BIOME ","
@@ -282,7 +303,7 @@ static int invalid(const char *json, const char *part)
 int main(void)
 {
     int ret = test_probe(0,0) + test_probe(1,0) + test_probe(0,1) + test_ordered_tags() + test_vanilla();
-    ret += test_edges() + test_preset() + test_modern_climate();
+    ret += test_edges() + test_preset() + test_modern_climate() + test_default_parameters();
     ret += invalid("{}", "array");
     ret += invalid("{\"packs\":[]} trailing", "JSON");
     ret += invalid(PACK(TEMP_NOISE "{\"base_octave\":-10,\"octave_count\":33}"), "noise");
