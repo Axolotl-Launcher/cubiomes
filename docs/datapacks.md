@@ -91,8 +91,16 @@ templates referenced by starting pools. It does not expand custom buildings.
 - Overworld climate sampling supports constants, noise and shifted noise,
   references, arithmetic, cache wrappers, gradients, ranges, clamps and
   nested splines. Named noise definitions use the same positional salts
-  as the generator. The graph is evaluated for a fresh world. Blending
-  with previously generated chunks is outside this model. Only the three
+  as the generator. Both the older `firstOctave` / `amplitudes` format
+  and the 26.3+ `base_octave` / `octave_count` format are accepted.
+  The latter supports `base_amplitude`, `amplitude_modifiers` and
+  `normalize` (true, false or `"legacy"`), with up to 32 octaves.
+  Both styles of density graphs work, including 26.3+ cache inputs,
+  per-axis gradients, `lerp`, `interval_select` and optional noise shifts.
+  The graph is evaluated for a fresh world. Blending
+  with previously generated chunks is outside this model. Floating-point
+  rounding can affect points on biome boundaries, even when a pack
+  reproduces the vanilla noise router. Only the three
   vanilla dimensions are addressable. Nether multi-noise uses the vanilla
   two noise channels. The End supports its normal source or a fixed biome.
 - Java 1.19 and later can query `random_spread` (linear and triangular) and

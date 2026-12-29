@@ -1,4 +1,6 @@
 #include "climate.h"
+#include <math.h>
+#include <stdio.h>
 
 // The positional random factory uses the MD5 bytes of the resource ID as
 // two big-endian salts. This is the runtime equivalent of the constants in
@@ -49,6 +51,65 @@ static Xoroshiro nameSalt(const char *name)
     return (Xoroshiro){halves[0], halves[1]};
 }
 
+// A current noise definition separates the base amplitude from the
+// per-octave modifiers. The two independent stacks contribute equal variance.
+static int modernNoise(const cJSON *def, NamedNoise *n)
+{
+    double base = 1;
+    const cJSON *amp = field(def, "amplitude_modifiers");
+    const cJSON *normalize = field(def, "normalize");
+    int legacy = equal(string(normalize), "legacy");
+    int scaled = !cJSON_IsFalse(normalize);
+    n->modern = 1;
+    n->count = 1;
+    if (!dpInt(field(def, "base_octave"), -32, 32, &n->first) ||
+        (field(def, "octave_count") && !dpInt(field(def, "octave_count"), 1, 32, &n->count)) ||
+        (field(def, "base_amplitude") &&
+            (!dpNumber(field(def, "base_amplitude"), 1000000, &base) || base < 1e-5f)) ||
+        (normalize && !cJSON_IsBool(normalize) && !legacy) ||
+        (amp && (!cJSON_IsArray(amp) || (amp->child && cJSON_GetArraySize(amp) != n->count))))
+        return 0;
+
+    double persist = scaled ? 0.5 / (1 - ldexp(1.0, -n->count)) : 1;
+    double sum = 0, squared = 0;
+    int first = n->count, last = -1;
+    const cJSON *item = amp ? amp->child : NULL;
+    for (int i = 0; i < n->count; i++, persist *= 0.5) {
+        double modifier = 1;
+        if (item && !dpNumber(item, 1000000, &modifier)) return 0;
+        if (item) item = item->next;
+        if (!modifier) continue;
+        if (i < first) first = i;
+        last = i;
+        n->amplitudes[i] = base * persist * modifier;
+        double magnitude = fabs(n->amplitudes[i]);
+        double sigma = 0.2702247831245211 * magnitude;
+        sum += magnitude;
+        squared += sigma * sigma;
+    }
+    if (last < 0) return 1;
+    double factor = legacy ? base * (5.0/3.0) * (last-first+1) / (last-first+2) :
+        (sum / 3.0) / (sqrt(squared) * sqrt(2.0));
+    for (int i = 0; i < n->count; i++)
+        n->amplitudes[i] = (float)(factor * n->amplitudes[i]);
+    return 1;
+}
+
+static int legacyNoise(const cJSON *def, NamedNoise *n)
+{
+    const cJSON *amp = field(def, "amplitudes"), *item;
+    n->count = cJSON_GetArraySize(amp);
+    if (!dpInt(field(def, "firstOctave"), -16, 0, &n->first) ||
+        !cJSON_IsArray(amp) || n->count < 1 || n->count > 16) return 0;
+    int i = 0;
+    cJSON_ArrayForEach(item, amp) {
+        if (!dpNumber(item, 1000, &n->amplitudes[i]) ||
+            (n->amplitudes[i] && n->first + i > 0)) return 0;
+        i++;
+    }
+    return 1;
+}
+
 int dpNoise(Builder *b, Sampler *s, const char *name)
 {
     Resource *r = dpGet(b, DP_REG_NOISE, name);
@@ -74,34 +135,65 @@ int dpNoise(Builder *b, Sampler *s, const char *name)
     }
     Climate *c = b->pack->climate;
     if (++c->noiseCount > DP_MAX_NOISES) return dpFail(b, "Too many climate noises", name);
-    const cJSON *amp = field(r->json, "amplitudes"), *item;
-    int first, count = cJSON_GetArraySize(amp);
-    if (!dpInt(field(r->json, "firstOctave"), -16, 0, &first) ||
-        !cJSON_IsArray(amp) || count < 1 || count > 16)
-        return dpFail(b, "Unsupported noise octave range", name);
     NamedNoise *noise = dpAlloc(b, 1, sizeof(*noise));
     if (!noise) return 0;
-    int i = 0, nonzero = 0;
-    cJSON_ArrayForEach(item, amp) {
-        if (!dpNumber(item, 1000, noise->amplitudes+i))
-            return dpFail(b, "Invalid amplitude", name);
-        if (noise->amplitudes[i] != 0) {
-            if (first + i > 0) return dpFail(b, "Positive noise octave", name);
-            nonzero++;
-        }
-        i++;
+    if (field(r->json, "base_octave")) {
+        if (!modernNoise(r->json, noise)) return dpFail(b, "Invalid noise parameters", name);
+    } else if (!legacyNoise(r->json, noise)) {
+        return dpFail(b, "Invalid noise octave range or amplitudes", name);
     }
+    int nonzero = 0;
+    for (int i = 0; i < noise->count; i++) nonzero += noise->amplitudes[i] != 0;
     if (nonzero) {
         noise->octaves = dpAlloc(b, nonzero * 2, sizeof(PerlinNoise));
         if (!noise->octaves) return 0;
     }
     noise->salt = nameSalt(r->name);
-    noise->first = first;
-    noise->count = count;
     noise->next = c->noises;
     c->noises = noise;
     r->compiled = s->custom = noise;
     return 1;
+}
+
+// Keep the expanded octave range local to profiles. The regular
+// generator has a compact precomputed salt table for vanilla octaves.
+static int stack(NamedNoise *n, Xoroshiro *key, OctaveNoise *out, int start)
+{
+    uint64_t lo = xNextLong(key), hi = xNextLong(key);
+    out->octaves = n->octaves + start;
+    out->octcnt = 0;
+    for (int i = 0; i < n->count; i++) {
+        if (!n->amplitudes[i]) continue;
+        char id[32];
+        snprintf(id, sizeof(id), "octave_%d", n->first+i);
+        Xoroshiro source = nameSalt(id);
+        source.lo ^= lo;
+        source.hi ^= hi;
+        PerlinNoise *p = out->octaves + out->octcnt++;
+        xPerlinInit(p, &source);
+        p->amplitude = n->amplitudes[i];
+        p->lacunarity = ldexp(1.0, n->first+i);
+    }
+    return out->octcnt;
+}
+
+static double wrap(double x)
+{
+    return x - floor(x / 33554432.0 + 0.5) * 33554432.0;
+}
+
+double dpModernNoise(const DoublePerlinNoise *n, double x, double y, double z)
+{
+    double result = 0;
+    for (int i = 0; i < n->octA.octcnt; i++) {
+        const PerlinNoise *p = n->octA.octaves + i;
+        const PerlinNoise *q = n->octB.octaves + i;
+        double f = p->lacunarity;
+        result += p->amplitude * samplePerlin(p, wrap(x*f), wrap(y*f), wrap(z*f), 0, 0);
+        f *= 337.0/331.0;
+        result += q->amplitude * samplePerlin(q, wrap(x*f), wrap(y*f), wrap(z*f), 0, 0);
+    }
+    return result;
 }
 
 void dpSeedClimate(DataPack *dp, uint64_t seed)
@@ -112,6 +204,11 @@ void dpSeedClimate(DataPack *dp, uint64_t seed)
     for (NamedNoise *n = dp->climate->noises; n; n = n->next) {
         if (!n->octaves) continue;
         Xoroshiro key = {lo ^ n->salt.lo, hi ^ n->salt.hi};
-        xDoublePerlinInit(&n->noise, &key, n->octaves, n->amplitudes, n->first, n->count, -1);
+        if (n->modern) {
+            int offset = stack(n, &key, &n->noise.octA, 0);
+            stack(n, &key, &n->noise.octB, offset);
+        } else {
+            xDoublePerlinInit(&n->noise, &key, n->octaves, n->amplitudes, n->first, n->count, -1);
+        }
     }
 }

@@ -11,7 +11,8 @@ enum {
 typedef enum {
     VALUE, ADD, MUL, MINIMUM, MAXIMUM, CLAMP, RANGE, ABSOLUTE, SQUARE,
     CUBE, HALF_NEG, QUARTER_NEG, SQUEEZE, GRADIENT, SPLINE, SAMPLE,
-    SHIFT_X, SHIFT_Z, SHIFT_ALL, FOLDED, OFFSET, DEPTH
+    SHIFT_X, SHIFT_Z, SHIFT_ALL, FOLDED, OFFSET, DEPTH,
+    SUBTRACT, DIVIDE, NEGATE, INTERPOLATE, INTERVAL
 } Operation;
 
 typedef struct Expression Expression;
@@ -25,8 +26,8 @@ typedef struct NamedNoise {
     DoublePerlinNoise noise;
     PerlinNoise *octaves;
     Xoroshiro salt;
-    double amplitudes[16];
-    int first, count;
+    double amplitudes[32];
+    int first, count, modern;
 } NamedNoise;
 
 typedef struct {
@@ -42,7 +43,8 @@ struct Expression {
     union {
         Sampler sampler;
         struct { int count; Knot *points; } spline;
-        struct { double from, to; } gradient;
+        struct { double from, to; int axis; } gradient;
+        struct { double *bounds; Expression **values; int count; } intervals;
     } data;
 };
 
@@ -54,4 +56,6 @@ struct Climate {
 };
 
 int dpNoise(Builder *b, Sampler *s, const char *name);
+double dpModernNoise(const DoublePerlinNoise *n, double x, double y, double z);
+
 #endif

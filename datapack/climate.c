@@ -157,10 +157,45 @@ static Expression *spline(Builder *b, const cJSON *obj, int depth)
     return e;
 }
 
+static const cJSON *input(const cJSON *v, const char *name, const char *previous)
+{
+    const cJSON *part = field(v, name);
+    return part ? part : field(v, previous);
+}
+
+static int intervals(Builder *b, Expression *e, const cJSON *v, int depth)
+{
+    const cJSON *bounds = field(v, "thresholds"), *values = field(v, "functions"), *item;
+    int count = cJSON_GetArraySize(bounds);
+    if (!cJSON_IsArray(bounds) || count < 1 || count > 1024 ||
+        !cJSON_IsArray(values) || cJSON_GetArraySize(values) != count+1)
+        return dpFail(b, "Invalid density intervals", NULL);
+    double *limits = dpAlloc(b, count, sizeof(*limits));
+    Expression **options = dpAlloc(b, count+1, sizeof(*options));
+    if (!limits || !options) return 0;
+    int i = 0;
+    cJSON_ArrayForEach(item, bounds) {
+        if (!dpNumber(item, 1000000, limits+i) || (i && limits[i] <= limits[i-1]))
+            return dpFail(b, "Invalid density threshold", NULL);
+        i++;
+    }
+    i = 0;
+    cJSON_ArrayForEach(item, values) {
+        options[i] = expression(b, item, depth+1);
+        if (!options[i++]) return 0;
+    }
+    e->data.intervals.bounds = limits;
+    e->data.intervals.values = options;
+    e->data.intervals.count = count;
+    return 1;
+}
+
 static Expression *expression(Builder *b, const cJSON *v, int depth)
 {
     static const struct { const char *name; Operation op; } operations[] = {
-        {"add", ADD}, {"mul", MUL}, {"min", MINIMUM}, {"max", MAXIMUM},
+        {"add", ADD}, {"sub", SUBTRACT}, {"mul", MUL}, {"div", DIVIDE},
+        {"lerp", INTERPOLATE}, {"interval_select", INTERVAL}, {"negate", NEGATE},
+        {"gradient", GRADIENT}, {"min", MINIMUM}, {"max", MAXIMUM},
         {"abs", ABSOLUTE}, {"square", SQUARE}, {"cube", CUBE},
         {"half_negative", HALF_NEG}, {"quarter_negative", QUARTER_NEG},
         {"squeeze", SQUEEZE}, {"clamp", CLAMP}, {"range_choice", RANGE},
@@ -177,14 +212,14 @@ static Expression *expression(Builder *b, const cJSON *v, int depth)
         if (!e) return NULL;
         if (vanilla(type, "blend_alpha")) e->low = 1;
         else if (!vanilla(type, "blend_offset") &&
-            !dpNumber(cJSON_IsNumber(v) ? v : field(v, "argument"), 1000000, &e->low))
+            !dpNumber(cJSON_IsNumber(v) ? v : input(v, "value", "argument"), 1000000, &e->low))
             return invalid(b, "Invalid density constant", NULL);
         return e;
     }
-    if (vanilla(type, "flat_cache") || vanilla(type, "cache_once") ||
+    if (vanilla(type, "cache") || vanilla(type, "flat_cache") || vanilla(type, "cache_once") ||
         vanilla(type, "cache_2d") || vanilla(type, "cache_all_in_cell") ||
         vanilla(type, "interpolated"))
-        return expression(b, field(v, "argument"), depth+1);
+        return expression(b, input(v, "input", "argument"), depth+1);
     if (vanilla(type, "spline")) return spline(b, field(v, "spline"), depth+1);
     size_t i = 0;
     for (; i < sizeof(operations)/sizeof(*operations); i++)
@@ -194,9 +229,18 @@ static Expression *expression(Builder *b, const cJSON *v, int depth)
     Expression *e = node(b, operations[i].op);
     if (!e) return NULL;
     switch (e->op) {
-    case ADD: case MUL: case MINIMUM: case MAXIMUM:
-        e->a = expression(b, field(v, "argument1"), depth+1);
-        e->b = expression(b, field(v, "argument2"), depth+1);
+    case ADD: case SUBTRACT: case MUL: case DIVIDE: case MINIMUM: case MAXIMUM:
+        e->a = expression(b, input(v, "left", "argument1"), depth+1);
+        e->b = expression(b, input(v, "right", "argument2"), depth+1);
+        break;
+    case INTERPOLATE:
+        e->a = expression(b, field(v, "alpha"), depth+1);
+        e->b = expression(b, field(v, "first"), depth+1);
+        e->c = expression(b, field(v, "second"), depth+1);
+        break;
+    case INTERVAL:
+        e->a = expression(b, field(v, "input"), depth+1);
+        if (!e->a || !intervals(b, e, v, depth)) return NULL;
         break;
     case CLAMP:
         if (!number(v, "min", &e->low) || !number(v, "max", &e->high) || e->low > e->high)
@@ -210,28 +254,32 @@ static Expression *expression(Builder *b, const cJSON *v, int depth)
         e->b = expression(b, field(v, "when_in_range"), depth+1);
         e->c = expression(b, field(v, "when_out_of_range"), depth+1);
         break;
-    case GRADIENT:
-        if (!number(v, "from_y", &e->low) || !number(v, "to_y", &e->high) ||
+    case GRADIENT: {
+        const char *axis = vanilla(type, "gradient") ? string(field(v, "axis")) : "y";
+        if (!equal(axis, "x") && !equal(axis, "y") && !equal(axis, "z"))
+            return invalid(b, "Invalid gradient axis", axis);
+        e->data.gradient.axis = axis[0];
+        if (!dpNumber(input(v, "from_coordinate", "from_y"), 31000000, &e->low) ||
+            !dpNumber(input(v, "to_coordinate", "to_y"), 31000000, &e->high) ||
             e->low >= e->high || !number(v, "from_value", &e->data.gradient.from) ||
             !number(v, "to_value", &e->data.gradient.to))
-            return invalid(b, "Invalid vertical gradient", NULL);
+            return invalid(b, "Invalid density gradient", NULL);
         break;
+    }
     case SAMPLE:
         if (!dpNumber(field(v, "xz_scale"), 16, &e->low) ||
             !dpNumber(field(v, "y_scale"), 16, &e->high))
             return invalid(b, "Invalid noise scale", NULL);
-        if (vanilla(type, "shifted_noise")) {
-            e->a = expression(b, field(v, "shift_x"), depth+1);
-            e->b = expression(b, field(v, "shift_y"), depth+1);
-            e->c = expression(b, field(v, "shift_z"), depth+1);
-        }
+        if (field(v, "shift_x")) e->a = expression(b, field(v, "shift_x"), depth+1);
+        if (field(v, "shift_y")) e->b = expression(b, field(v, "shift_y"), depth+1);
+        if (field(v, "shift_z")) e->c = expression(b, field(v, "shift_z"), depth+1);
         dpNoise(b, &e->data.sampler, string(field(v, "noise")));
         break;
     case SHIFT_X: case SHIFT_Z: case SHIFT_ALL:
-        dpNoise(b, &e->data.sampler, string(field(v, "argument")));
+        dpNoise(b, &e->data.sampler, string(input(v, "noise", "argument")));
         break;
     default:
-        e->a = expression(b, field(v, "argument"), depth+1);
+        e->a = expression(b, input(v, "input", "argument"), depth+1);
     }
     return b->failed ? NULL : e;
 }

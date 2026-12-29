@@ -44,6 +44,27 @@ static double compute(Sample *s, const Expression *e)
     switch (e->op) {
     case VALUE: return e->low;
     case ADD: return a + evaluate(s, e->b);
+    case SUBTRACT: return a - evaluate(s, e->b);
+    case DIVIDE: {
+        double divisor = evaluate(s, e->b);
+        return divisor ? a / divisor : 0;
+    }
+    case NEGATE: return -a;
+    case INTERPOLATE: {
+        if (a == 0) return evaluate(s, e->b);
+        if (a == 1) return evaluate(s, e->c);
+        double first = evaluate(s, e->b);
+        return first + a * (evaluate(s, e->c) - first);
+    }
+    case INTERVAL: {
+        int lo = 0, hi = e->data.intervals.count;
+        while (lo < hi) {
+            int mid = (lo+hi) >> 1;
+            if (a < e->data.intervals.bounds[mid]) hi = mid;
+            else lo = mid+1;
+        }
+        return evaluate(s, e->data.intervals.values[lo]);
+    }
     case MUL: return a == 0 ? 0 : a * evaluate(s, e->b);
     case MINIMUM: return fmin(a, evaluate(s, e->b));
     case MAXIMUM: return fmax(a, evaluate(s, e->b));
@@ -58,7 +79,9 @@ static double compute(Sample *s, const Expression *e)
         a = a < -1 ? -1 : a > 1 ? 1 : a;
         return a/2 - a*a*a/24;
     case GRADIENT: {
-        double t = (s->y * 4 - e->low) / (e->high - e->low);
+        int axis = e->data.gradient.axis;
+        int coordinate = axis == 'x' ? s->x : axis == 'z' ? s->z : s->y;
+        double t = (coordinate * 4 - e->low) / (e->high - e->low);
         double from = e->data.gradient.from, to = e->data.gradient.to;
         return t <= 0 ? from : t >= 1 ? to : from + t * (to - from);
     }
@@ -75,13 +98,15 @@ static double compute(Sample *s, const Expression *e)
         const DoublePerlinNoise *n = sampler->custom ?
             &sampler->custom->noise : &s->bn->climate[sampler->builtin];
         if (sampler->custom && !sampler->custom->octaves) return 0;
-        if (e->op == SHIFT_X) return sampleDoublePerlin(n, s->x, 0, s->z) * 4;
-        if (e->op == SHIFT_Z) return sampleDoublePerlin(n, s->z, s->x, 0) * 4;
-        if (e->op == SHIFT_ALL) return sampleDoublePerlin(n, s->x, s->y, s->z) * 4;
+        double (*noise)(const DoublePerlinNoise *, double, double, double) =
+            sampler->custom && sampler->custom->modern ? dpModernNoise : sampleDoublePerlin;
+        if (e->op == SHIFT_X) return noise(n, s->x, 0, s->z) * 4;
+        if (e->op == SHIFT_Z) return noise(n, s->z, s->x, 0) * 4;
+        if (e->op == SHIFT_ALL) return noise(n, s->x, s->y, s->z) * 4;
         double x = (s->x * 4.0) * e->low + a;
         double y = (s->y * 4.0) * e->high + (e->b ? evaluate(s, e->b) : 0);
         double z = (s->z * 4.0) * e->low + (e->c ? evaluate(s, e->c) : 0);
-        return sampleDoublePerlin(n, x, y, z);
+        return noise(n, x, y, z);
     }
     }
     return 0;

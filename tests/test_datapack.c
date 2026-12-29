@@ -141,18 +141,21 @@ static int test_ordered_tags(void)
     return ret;
 }
 
-static int test_vanilla(void)
+#define TEMP_NOISE "\"data/minecraft/worldgen/noise/temperature.json\":"
+#define MODERN_TEMP TEMP_NOISE "{\"base_octave\":-10,\"octave_count\":6," \
+    "\"base_amplitude\":1.2453007926713473,\"amplitude_modifiers\":[1.5,0,1,0,0,0]}"
+
+static int check_temperature(int mc, const char *overrides)
 {
     int ret = 0;
     // A data-defined vanilla temperature must use the same resource salt,
     // octave sequence and shifted coordinates as cubiomes itself.
-    const char *overrides = PACK("\"data/minecraft/worldgen/noise/temperature.json\":"
-        "{\"firstOctave\":-10,\"amplitudes\":[1.5,0,1,0,0,0]}");
-    DataPack *dp = load(overrides);
-    if (!dp) return 1;
+    char error[320];
+    DataPack *dp = loadDataPack(mc, 0, overrides, error, sizeof(error));
+    if (!dp) { fprintf(stderr, "%s\n", error); return 1; }
     for (int seed = -1; seed <= 1; seed++) {
         Generator g;
-        setupGenerator(&g, MC_26_4, 0);
+        setupGenerator(&g, mc, 0);
         applySeed(&g, DIM_OVERWORLD, seed);
         ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, seed));
         int mismatch = 0;
@@ -164,11 +167,51 @@ static int test_vanilla(void)
         ASSERT_EQ(ret, mismatch, 0);
     }
     freeDataPack(dp);
-    dp = load(PACK(""));
+    return ret;
+}
+
+static int test_vanilla(void)
+{
+    int ret = check_temperature(MC_26_2, PACK(TEMP_NOISE
+        "{\"firstOctave\":-10,\"amplitudes\":[1.5,0,1,0,0,0]}"));
+    ret += check_temperature(MC_26_3, PACK(MODERN_TEMP));
+    ret += check_temperature(MC_26_4, PACK(MODERN_TEMP ","
+        "\"data/minecraft/worldgen/density_function/shift_x.json\":"
+        "{\"type\":\"cache\",\"input\":{\"type\":\"shift_a\",\"noise\":\"offset\"}},"
+        ROUTER "{\"temperature\":{\"type\":\"noise\",\"noise\":\"temperature\","
+        "\"shift_x\":\"shift_x\",\"shift_z\":\"shift_z\",\"xz_scale\":0.25,\"y_scale\":0}}}"));
+    ret += check_temperature(MC_26_4, PACK(TEMP_NOISE
+        "{\"base_octave\":-10,\"octave_count\":6,\"amplitude_modifiers\":[1.5,0,1,0,0,0],"
+        "\"normalize\":\"legacy\"}"));
+    DataPack *dp = load(PACK(""));
     if (!dp) return 1;
     ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 12345));
     ASSERT_TRUE(ret, isViableDataPackStructurePos(dp, Trail_Ruins, 1328, 336));
     ASSERT_EQ(ret, isViableDataPackStructurePos(dp, Trail_Ruins, 608, 32), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
+static int test_modern_climate(void)
+{
+    // On either side of X=0, select a temperature by a different expression.
+    // Test both the equality case and conversion from quart to block X.
+    const char *json = PACK(BIOME "," PRESET "{\"type\":\"multi_noise\",\"biomes\":["
+        POINT("test:steppe",-0.5,0,0,0,0,0) "," POINT("minecraft:plains",0.5,0,0,0,0,0)
+        "]}}}}}," ROUTER "{\"temperature\":{\"type\":\"interval_select\","
+        "\"input\":{\"type\":\"gradient\",\"axis\":\"x\",\"from_coordinate\":-8,"
+        "\"to_coordinate\":8,\"from_value\":-1,\"to_value\":1},"
+        "\"thresholds\":[0,0.5],\"functions\":[{\"type\":\"negate\",\"input\":0.5},"
+        "{\"type\":\"div\",\"left\":1,\"right\":2},{\"type\":\"lerp\",\"alpha\":0.25,"
+        "\"first\":{\"type\":\"sub\",\"left\":0,\"right\":1},\"second\":1}]}}}");
+    DataPack *dp = load(json);
+    if (!dp) return 1;
+    int ret = 0;
+    int id = biomeId(dp, "test:steppe");
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 42));
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, -1, 16, 0), id);
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 0, 16, 0), plains);
+    ASSERT_EQ(ret, getDataPackBiomeAt(dp, 4, 1, 16, 0), id);
     freeDataPack(dp);
     return ret;
 }
@@ -239,9 +282,14 @@ static int invalid(const char *json, const char *part)
 int main(void)
 {
     int ret = test_probe(0,0) + test_probe(1,0) + test_probe(0,1) + test_ordered_tags() + test_vanilla();
-    ret += test_edges() + test_preset();
+    ret += test_edges() + test_preset() + test_modern_climate();
     ret += invalid("{}", "array");
     ret += invalid("{\"packs\":[]} trailing", "JSON");
+    ret += invalid(PACK(TEMP_NOISE "{\"base_octave\":-10,\"octave_count\":33}"), "noise");
+    ret += invalid(PACK(TEMP_NOISE "{\"base_octave\":-5,\"normalize\":\"other\"}"), "noise");
+    ret += invalid(PACK(TEMP_NOISE "{\"base_octave\":-1,\"amplitude_modifiers\":[1,2]}"), "noise");
+    ret += invalid(PACK(ROUTER "{\"temperature\":{\"type\":\"interval_select\","
+        "\"input\":1,\"thresholds\":[1,0],\"functions\":[1,0,1]}}}"), "threshold");
     ret += invalid(PACK(FIXED), "Unknown fixed biome");
     ret += invalid(PACK(SET), "Unknown structure");
     ret += invalid(PACK("\"data/test/worldgen/biome/../steppe.json\":{}"), "path");
