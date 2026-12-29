@@ -242,7 +242,6 @@ void freeDataPack(DataPack *dp)
         free(dp->memory);
         dp->memory = next;
     }
-    free(dp->surface);
     free(dp);
 }
 
@@ -255,8 +254,6 @@ int applyDataPackSeed(DataPack *dp, int dim, uint64_t seed)
 {
     if (!dp || dim < -1 || dim > 1) return 0;
     if (dp->ready && dp->generator.dim == dim && dp->generator.seed == seed) return 1;
-    free(dp->surface);
-    dp->surface = NULL;
     applySeed(&dp->generator, dim, seed);
     if (dp->source[dim+1].climate) dpSeedClimate(dp, seed);
     dp->ready = 1;
@@ -270,7 +267,5 @@ int dpBounds(int x, int z)
 
 int dpHeight(DataPack *dp, int x, int z)
 {
-    if (!dp->surface)
-        dp->surface = newLayoutSurface(dp->mc, dp->flags, dp->generator.seed);
-    return dp->surface ? jigsawSurfaceY(dp->surface, x, z) : INT32_MIN;
+    return jigsawSurfaceY(layoutSurface(dp->mc, dp->flags, dp->generator.seed), x, z);
 }

@@ -79,14 +79,4 @@ static inline void resetLayoutOptions(JigsawOptions *options)
     }
 }
 
-static inline JgSurface *newLayoutSurface(int mc, int flags, uint64_t seed)
-{
-    JgSurface *s = calloc(1, sizeof(*s));
-    if (s) {
-        setupTerrainNoise(&s->noise, mc, flags);
-        initTerrainNoise(&s->noise, seed, DIM_OVERWORLD);
-    }
-    return s;
-}
-
 #endif

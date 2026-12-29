@@ -372,11 +372,8 @@ static int foundation(int mc, uint64_t seed, Pos3 origin, int rot,
         const JigsawOptions *opts, int *lowest)
 {
     JgSurface *sampler = NULL;
-    if (!opts || !opts->height) {
-        sampler = newLayoutSurface(mc, opts ? opts->flags : 0, seed);
-        if (!sampler)
-            return 0;
-    }
+    if (!opts || !opts->height)
+        sampler = layoutSurface(mc, opts ? opts->flags : 0, seed);
     int dx = (rot == 1 || rot == 2) ? -5 : 5;
     int dz = rot >= 2 ? -5 : 5;
     int lower = mc < MC_1_18 ? 0 : -64;
@@ -386,13 +383,10 @@ static int foundation(int mc, uint64_t seed, Pos3 origin, int rot,
         int x = origin.x + ((i & 1) ? dx : 0);
         int z = origin.z + ((i & 2) ? dz : 0);
         int y = sampler ? jigsawSurfaceY(sampler, x, z) : opts->height(opts->data, x, z);
-        if (y < lower || y > upper) {
-            free(sampler);
+        if (y < lower || y > upper)
             return 0;
-        }
         low = minInt(low, y);
     }
-    free(sampler);
     *lowest = low - 1; // First occupied block, not the first free one.
     return 1;
 }

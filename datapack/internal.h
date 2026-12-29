@@ -59,7 +59,6 @@ struct DataPack {
     uint32_t flags, warnings;
     Memory *memory;
     Generator generator;
-    JgSurface *surface;
     const char *biomes[256];
     uint32_t color[256];
     BiomeSource source[3]; // indexed by dimension + 1

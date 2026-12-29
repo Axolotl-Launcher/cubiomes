@@ -86,7 +86,8 @@ static int test_layouts(void)
         ASSERT_NONZERO(ret, getStructureSaltConfig(type, mc, sv.biome, &salt));
         if (mc == MC_1_21_11 && type == Village)
             ASSERT_TRUE(ret, sv.abandoned);
-        int count = getStructurePieces(pieces, LENGTH(pieces), type, salt, &sv, mc, seed, x, z);
+        int count = getStructurePieces(pieces, LENGTH(pieces), type, salt,
+                type == Bastion || type == Outpost ? NULL : &sv, mc, seed, x, z);
         int before = ret;
         ASSERT_EQ(ret, count, cases[i].count);
         ASSERT_EQ(ret, fingerprint(mc, count), cases[i].expected);
@@ -145,6 +146,11 @@ static int test_outpost_and_excavation(void)
     ASSERT_EQ(ret, getStructurePieces(pieces, 1, Outpost, salt, &sv, MC_26_4,
                                       seed, -27724 * 16, 19792 * 16), 1);
     ASSERT_STR_EQ(ret, pieces[0].name, "pillager_outpost/watchtower");
+    pieces[1].depth = -1;
+    ASSERT_EQ(ret, getStructurePieces(pieces, 512, Outpost, salt, &sv, MC_26_4,
+                                      seed, -27724 * 16, 19792 * 16), 1);
+    ASSERT_EQ(ret, pieces[1].depth, -1);
+    ASSERT_STR_EQ(ret, pieces[0].name, "pillager_outpost/watchtower");
     ASSERT_EQ(ret, pieces[0].lootSeeds[0], UINT64_C(8804272250348254677));
     ASSERT_EQ(ret, getJigsawPieces(pieces, 1, Outpost, salt, NULL, MC_1_13, 0, 0, 0, NULL), -1);
     ASSERT_EQ(ret, getVariant(&sv, Outpost, MC_1_13, 0, 0, 0, -1), 0);
@@ -199,6 +205,17 @@ static int test_markers(void)
     ASSERT_EQ(ret, generate(Village, savanna, 7782386589271531000, 9035, -6961, &opts), 79);
     ASSERT_EQ(ret, opts.professions[JIGSAW_WEAPONSMITH], 3);
     ASSERT_EQ(ret, opts.professions[JIGSAW_TOOLSMITH], 1);
+
+    // The sauna has five joints and three table-backed chests.
+    ASSERT_EQ(ret, generate(Ancient_City, -1, 2, 0, 0, &opts), 75);
+    ASSERT_STR_EQ(ret, pieces[25].name, "ancient_city/structures/sauna_1");
+    ASSERT_EQ(ret, pieces[25].chestCount, 3);
+    int sauna = 0;
+    for (int i = 0; i < opts.markerCount; i++) {
+        if (markers[i].pieceIndex == 25)
+            ASSERT_EQ(ret, markers[i].chestIndex, sauna++);
+    }
+    ASSERT_EQ(ret, sauna, 3);
 
     ASSERT_EQ(ret, generate(Ancient_City, -1, 12345, -18, -18, &opts), 90);
     ASSERT_EQ(ret, opts.professions[JIGSAW_WEAPONSMITH], 0);
@@ -283,6 +300,18 @@ static int test_start_point(void)
     ASSERT_EQ(ret, center.x, 610);
     ASSERT_EQ(ret, center.y, 79);
     ASSERT_EQ(ret, center.z, 30);
+    // Repeated queries can share noise, but switching worlds must invalidate it.
+    JigsawOptions large = {.flags = LARGE_BIOMES};
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, &large));
+    ASSERT_EQ(ret, center.y, 48);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 79);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 1, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 48);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Outpost, NULL, MC_1_17, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 63);
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, 608, 32, NULL));
+    ASSERT_EQ(ret, center.y, 79);
     int y = 72;
     JigsawOptions opts = {.height = flat, .data = &y};
     ASSERT_NONZERO(ret, getJigsawStart(&center, Trail_Ruins, NULL, MC_26_4, 12345, -6768, -2576, &opts));
@@ -326,11 +355,15 @@ static int test_options(void)
     ASSERT_NONZERO(ret, getStructureSaltConfig(Bastion, MC_26_4, -1, &salt));
     StructureVariant sv;
     ASSERT_NONZERO(ret, getVariant(&sv, Bastion, MC_26_4, 12345, 192, 320, -1));
-    // Callers with a single slot still receive the guaranteed chest piece.
+    // A variant selects the guaranteed chest piece regardless of the shared limit.
     ASSERT_EQ(ret, getStructurePieces(pieces, 1, Bastion, salt, &sv, MC_26_4, 12345, 192, 320), 1);
     ASSERT_EQ(ret, pieces[0].chestCount, 2);
     ASSERT_STR_EQ(ret, pieces[0].name, "bastion/treasure/ramparts/mid_wall_main");
     pieces[1].depth = -1;
+    uint64_t first = pieces[0].lootSeeds[0];
+    ASSERT_EQ(ret, getStructurePieces(pieces, 512, Bastion, salt, &sv, MC_26_4, 12345, 192, 320), 1);
+    ASSERT_EQ(ret, pieces[0].lootSeeds[0], first);
+    ASSERT_EQ(ret, pieces[1].depth, -1);
     ASSERT_EQ(ret, getJigsawPieces(pieces, 1, Bastion, salt, &sv, MC_26_4, 12345, 192, 320, &opts), 1);
     ASSERT_EQ(ret, opts.truncated, 1);
     ASSERT_EQ(ret, pieces[1].depth, -1);

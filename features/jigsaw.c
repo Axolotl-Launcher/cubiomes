@@ -334,13 +334,8 @@ static int startPool(int stype, const StructureVariant *sv, int mc)
 
 static int startHeight(Layout *g, uint64_t seed, int x, int z)
 {
-    if (!g->options || !g->options->height) {
-        g->surface = newLayoutSurface(g->mc, g->options ? g->options->flags : 0, seed);
-        if (!g->surface) {
-            g->error = 1;
-            return 0;
-        }
-    }
+    if (!g->options || !g->options->height)
+        g->surface = layoutSurface(g->mc, g->options ? g->options->flags : 0, seed);
     return surfaceY(g, x, z);
 }
 
@@ -432,12 +427,9 @@ int getJigsawStart(Pos3 *center, int stype, const StructureVariant *sv,
         uint64_t rng = chunkGenerateRnd(seed, x >> 4, z >> 4);
         *center = campCenter(x & ~15, z & ~15, &rng);
         center->y = startHeight(&g, seed, center->x, center->z);
-        free(g.surface);
         return !g.error;
     }
-    const JgTemplate *tpl = start(&g, stype, sv, seed, x, z, center);
-    free(g.surface);
-    return tpl != NULL;
+    return start(&g, stype, sv, seed, x, z, center) != NULL;
 }
 
 static void beginExpansion(Layout *g, int stype, const JgTemplate *tpl, Pos3 center)
@@ -500,7 +492,7 @@ static void excavation(JigsawOptions *out, const Piece *p, int pieceIndex,
     }
 }
 
-static void markers(const Layout *g, uint64_t seed, StructureSaltConfig salt)
+static void markers(Layout *g, uint64_t seed, StructureSaltConfig salt)
 {
     JigsawOptions *out = g->options;
     Decoration streams[16][16] = {0};
@@ -527,6 +519,10 @@ static void markers(const Layout *g, uint64_t seed, StructureSaltConfig salt)
                 if (a->type == JG_TOWER_CHEST && isOutpostOvergrown(pos))
                     loot = absNextLong(&stream->random);
                 if (a->table) {
+                    if ((size_t)p->chestCount >= sizeof(p->chestPoses) / sizeof(*p->chestPoses)) {
+                        g->error = 1;
+                        return;
+                    }
                     chest = p->chestCount++;
                     p->chestPoses[chest] = (Pos){pos.x, pos.z};
                     p->lootSeeds[chest] = loot;
@@ -557,17 +553,13 @@ int getJigsawPieces(Piece *list, int n, int stype, StructureSaltConfig ssconf,
     };
     Pos3 center;
     const JgTemplate *tpl = start(&g, stype, sv, seed, posX, posZ, &center);
-    if (!tpl) {
-        free(g.surface);
+    if (!tpl)
         return -1;
-    }
     for (int i = 0; i <= JG_PRIORITY; i++)
         g.head[i] = -1;
     g.nodes = malloc((size_t)n * sizeof(Node));
-    if (!g.nodes) {
-        free(g.surface);
+    if (!g.nodes)
         return -1;
-    }
     beginExpansion(&g, stype, tpl, center);
     for (int i; (i = dequeue(&g)) >= 0;) {
         const JgTemplate *tpl = g.nodes[i].tpl;
@@ -584,7 +576,6 @@ int getJigsawPieces(Piece *list, int n, int stype, StructureSaltConfig ssconf,
 done:
     if (!g.error)
         markers(&g, seed, ssconf);
-    free(g.surface);
     free(g.nodes);
     return g.error ? -1 : g.count;
 }

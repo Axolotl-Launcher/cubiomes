@@ -117,8 +117,9 @@ int main(void)
   rules and both capped replacement passes. The markers describe the blocks
   before falling, other world updates or brushing.
 - The ordinary `getStructurePieces` API also generates all six layouts.
-  A one-slot bastion or outpost query with a variant keeps the guaranteed-chest
-  result. Call `getJigsawPieces` to request a prefix even with a single slot.
+  For bastions and outposts, passing a variant preserves the guaranteed-chest
+  result at every buffer size. Pass `NULL` for the variant or call
+  `getJigsawPieces` to request the layout, including a one-piece prefix.
   Use `getVillagePieces` for pre-1.14 villages.
 
 ## Checking a start
@@ -139,6 +140,11 @@ tent center onto `WORLD_SURFACE_WG`. A nonzero `isViableStructurePos` result
 for this structure gives the biome to pass to `getVariant`. For seed 12345,
 the camp at (2976, −1152) starts in forest at (2973, 70, −1155), even though
 the chunk origin is in taiga. Use `getAbandonedCampPieces` for camp loot.
+
+Projected starts and mansion foundations reuse one terrain sampler per
+thread (about 290 KiB on x86-64). Changing the version, generator flags or
+seed resets the sampler, including cached columns and aquifers. A supplied
+height callback bypasses it.
 
 ## Accuracy and cost
 
