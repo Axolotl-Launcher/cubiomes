@@ -348,6 +348,9 @@ int isEndChunkEmpty(const EndNoise *en, const SurfaceNoise *sn, uint64_t seed,
 // Finding Strongholds and Spawn
 //==============================================================================
 
+/// Whether a biome is preferred when adjusting stronghold ring positions.
+int isStrongholdBiome(int mc, int id);
+
 /// Finds the approximate location of the first stronghold (+/-112 blocks),
 /// which can be determined from the lower 48 bits of the world seed without
 /// biome checks. If 'sh' is not NULL, it will be initialized for iteration
@@ -524,6 +527,7 @@ static inline uint64_t getShadow(uint64_t seed)
 /// function call, but will be restored upon return.
 /// The 'flags' argument is optional structure specific information, such as the
 /// biome variant for villages.
+/// A nonzero result for an abandoned camp is its projected tent biome.
 int isViableStructurePos(int structType, Generator *g, int blockX, int blockZ, uint32_t flags);
 
 /// Checks if the specified structure type could generate in the given biome.

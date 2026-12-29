@@ -33,6 +33,7 @@ set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -O3 -DNDEBUG")
 set(CMAKE_C_FLAGS_DEBUG "-O0 -g3 -DDEBUG")
 
 set(HEADERS
+	datapack.h
 	finders.h
 	carver.h
 	generator.h
@@ -155,6 +156,15 @@ set(HEADERS
 	loot/cjson/cJSON.h
 )
 set(SOURCES
+	datapack/registry.c
+	datapack/biomes.c
+	datapack/noise.c
+	datapack/climate.c
+	datapack/sample.c
+	datapack/tags.c
+	datapack/start.c
+	datapack/placement.c
+	datapack/structures.c
 	finders.c
 	carver.c
 	generator.c

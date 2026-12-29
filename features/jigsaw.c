@@ -332,18 +332,54 @@ static int startPool(int stype, const StructureVariant *sv, int mc)
     }
 }
 
+static const uint16_t *versionPools(int mc)
+{
+    for (size_t i = 0; i < sizeof(jg_versions) / sizeof(*jg_versions); i++)
+        if (mc >= jg_versions[i].mc) return jg_versions[i].pools;
+    return NULL;
+}
+
+int layoutStartRoot(int mc, int type, int biome, int index, LayoutRoot *out)
+{
+    StructureVariant variant = {.biome = biome};
+    int key = startPool(type, &variant, mc);
+    const uint16_t *pools = versionPools(mc);
+    if (!key || !pools) return 0;
+    const JgPool *p = jg_pools + pools[key];
+    if ((unsigned)index >= p->count) return 0;
+    const JgTemplate *t = jg_templates + jg_choices[p->first + index];
+    *out = (LayoutRoot){t->name, t->sx, t->sz, {0}};
+    if (type == Ancient_City) {
+        for (int i = 0; i < t->jointCount; i++) {
+            const JgJoint *j = jg_joints + t->joints + i;
+            if (j->name == JG_ANCHOR) {
+                out->anchor = (Pos3){j->x, j->y, j->z};
+                break;
+            }
+        }
+    }
+    return p->count;
+}
+
+static int startHeight(Layout *g, uint64_t seed, int x, int z)
+{
+    if (!g->options || !g->options->height)
+        g->surface = layoutSurface(g->mc, g->options ? g->options->flags : 0, seed);
+    return surfaceY(g, x, z);
+}
+
+static int validStart(int x, int z)
+{
+    return x >= -30000000 && x <= 30000000 && z >= -30000000 && z <= 30000000;
+}
+
 static const JgTemplate *start(Layout *g, int stype, const StructureVariant *sv,
         uint64_t seed, int x, int z, Pos3 *center)
 {
     int root = startPool(stype, sv, g->mc);
-    if (!root || x < -30000000 || x > 30000000 || z < -30000000 || z > 30000000)
-        return NULL;
-    for (size_t i = 0; i < sizeof(jg_versions) / sizeof(*jg_versions); i++) {
-        if (g->mc >= jg_versions[i].mc) {
-            memcpy(g->pools, jg_versions[i].pools, sizeof(g->pools));
-            break;
-        }
-    }
+    const uint16_t *pools = versionPools(g->mc);
+    if (!root || !pools) return NULL;
+    memcpy(g->pools, pools, sizeof(g->pools));
     g->project = stype == Village || stype == Outpost || stype == Trail_Ruins;
     g->rnd = chunkGenerateRnd(seed, x >> 4, z >> 4);
     x &= ~15;
@@ -391,9 +427,7 @@ static const JgTemplate *start(Layout *g, int stype, const StructureVariant *sv,
     int cx = (p->bb0.x + p->bb1.x) / 2;
     int cz = (p->bb0.z + p->bb1.z) / 2;
     if (g->project) {
-        if (!g->options || !g->options->height)
-            g->surface = layoutSurface(g->mc, g->options ? g->options->flags : 0, seed);
-        int height = surfaceY(g, cx, cz);
+        int height = startHeight(g, seed, cx, cz);
         if (g->error)
             return NULL;
         y += height;
@@ -408,10 +442,17 @@ static const JgTemplate *start(Layout *g, int stype, const StructureVariant *sv,
 int getJigsawStart(Pos3 *center, int stype, const StructureVariant *sv,
         int mc, uint64_t seed, int x, int z, JigsawOptions *options)
 {
-    if (!center)
+    if (!center || !validStart(x, z))
         return 0;
     Piece piece;
     Layout g = {.mc = mc, .pieces = &piece, .options = options};
+    if (stype == Abandoned_Camp) {
+        if (mc < MC_26_3) return 0;
+        uint64_t rng = chunkGenerateRnd(seed, x >> 4, z >> 4);
+        *center = campCenter(x & ~15, z & ~15, &rng);
+        center->y = startHeight(&g, seed, center->x, center->z);
+        return !g.error;
+    }
     return start(&g, stype, sv, seed, x, z, center) != NULL;
 }
 
@@ -527,7 +568,7 @@ int getJigsawPieces(Piece *list, int n, int stype, StructureSaltConfig ssconf,
         JigsawOptions *options)
 {
     resetLayoutOptions(options);
-    if (!list || n <= 0 || (size_t)n > SIZE_MAX / sizeof(Node))
+    if (!list || n <= 0 || (size_t)n > SIZE_MAX / sizeof(Node) || !validStart(posX, posZ))
         return -1;
     Layout g = {
         .mc = mc, .capacity = n, .pieces = list,
