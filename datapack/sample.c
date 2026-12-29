@@ -218,3 +218,66 @@ int dpEndBiome(const DataPack *dp, int x, int y, int z)
     if (erosion >= -0.0625) return end_midlands;
     return erosion < -0.21875 ? small_end_islands : end_barrens;
 }
+
+// A block can select one of eight nearby quart cells. A horizontal row spans
+// two quart Z rows and two quart Y layers. Keep those four strips, including
+// the extra X cell on the right, instead of recomputing a climate graph for
+// every block. Zero in the cache means "not sampled", so biome 255 fits too.
+static int fineSlice(const DataPack *dp, int *out, int x, int y, int z, int sx, int sz, int step)
+{
+    int left = (x-2) >> 2;
+    int columns = ((x + (sx-1)*step - 2) >> 2) - left + 2;
+    uint16_t *cache = calloc((size_t)columns * 4, sizeof(*cache));
+    if (!cache) return 0;
+    int previous = (z-2) >> 2;
+    for (int j = 0; j < sz; j++) {
+        int bz = z + j*step;
+        int row = (bz-2) >> 2;
+        if (row != previous) {
+            // The old lower row now holds the new upper one.
+            memset(cache + (previous & 1) * 2 * columns, 0, 2 * columns * sizeof(*cache));
+            previous = row;
+        }
+        for (int i = 0; i < sx; i++) {
+            int qx, qy, qz;
+            voronoiAccess3D(dp->generator.sha, x+i*step, y, bz, &qx, &qy, &qz);
+            int strip = (qz & 1) * 2 + (qy & 1);
+            uint16_t *cell = cache + strip*columns + (qx-left);
+            if (!*cell) {
+                int id = getDataPackBiomeAt(dp, 4, qx, qy, qz);
+                if ((unsigned)id >= 256) {
+                    free(cache);
+                    return 0;
+                }
+                *cell = (uint16_t)(id+1);
+            }
+            *out++ = *cell-1;
+        }
+    }
+    free(cache);
+    return 1;
+}
+
+int sampleDataPackSlice(const DataPack *dp, int *out, int x, int y, int z, int sx, int sz, int step)
+{
+    if (!dp || !dp->ready || !out || sx < 1 || sz < 1 || step < 1 ||
+        y < -32768 || y > 32767 || (size_t)sx > SIZE_MAX / sizeof(*out) / sz) return 0;
+    int64_t x0 = (int64_t)x * step + step/2, z0 = (int64_t)z * step + step/2;
+    if (x0 < -31000000 || z0 < -31000000 ||
+        x0 + (int64_t)(sx-1)*step > 31000000 || z0 + (int64_t)(sz-1)*step > 31000000)
+        return 0;
+    int fixed = dp->source[dp->generator.dim+1].fixed;
+    if (fixed != none) {
+        for (size_t n = (size_t)sx * sz; n; n--) *out++ = fixed;
+        return 1;
+    }
+    if (step < 4) return fineSlice(dp, out, (int)x0, y, (int)z0, sx, sz, step);
+    for (int j = 0; j < sz; j++) {
+        for (int i = 0; i < sx; i++) {
+            int id = getDataPackBiomeAt(dp, 1, (int)x0+i*step, y, (int)z0+j*step);
+            if ((unsigned)id >= 256) return 0;
+            *out++ = id;
+        }
+    }
+    return 1;
+}

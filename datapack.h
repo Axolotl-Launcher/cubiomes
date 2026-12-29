@@ -59,6 +59,13 @@ int applyDataPackSeed(DataPack *pack, int dim, uint64_t seed);
 /// Returns none on error. Structure placement always uses the quart sampler.
 int getDataPackBiomeAt(const DataPack *pack, int scale, int x, int y, int z);
 
+/// Sample a horizontal map into sx * sz row-major biome IDs. X and Z are
+/// pixel coordinates, step is blocks per pixel and Y is a block height.
+/// Each pixel samples its center block with 3D Voronoi access at every scale.
+/// Returns nonzero on success. No caller or profile cache is required.
+int sampleDataPackSlice(const DataPack *pack, int *out, int x, int y, int z,
+        int sx, int sz, int step);
+
 /// Query an inclusive block rectangle. Use -1 to include every structure.
 /// Returns the number of starts (possibly more than capacity) or -1 on error.
 int getDataPackStarts(DataPack *pack, int x0, int z0, int x1, int z1,

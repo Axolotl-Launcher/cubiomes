@@ -94,6 +94,11 @@ templates referenced by starting pools. It does not expand custom buildings.
   its traversal order and last-result cache. Upper bounds follow the 26.4
   change. Scale 1 uses block coordinates with 3D Voronoi access. Scale 4 uses
   quart coordinates, including Y.
+- For map tiles, `sampleDataPackSlice` takes pixel X/Z, block Y and the
+  number of blocks per pixel. For example, pixel X = −2 at step 4 samples
+  block X = −6. Each pixel has the same ID as a scale 1 point query at its
+  center. Fine tiles reuse neighboring quart samples with a cache local to
+  that call.
 - Climate sampling supports constants, noise and shifted noise,
   references, arithmetic, cache wrappers, gradients, ranges, clamps and
   nested splines. Named noise definitions use the same positional salts

@@ -122,6 +122,50 @@ static int test_noise_bindings(void)
     return ret;
 }
 
+static int compareSlice(DataPack *dp, int x, int y, int z, int step)
+{
+    enum { WIDTH = 67, HEIGHT = 19 };
+    int cells[WIDTH*HEIGHT];
+    if (!sampleDataPackSlice(dp, cells, x, y, z, WIDTH, HEIGHT, step)) return 1;
+    int mismatches = 0;
+    for (int j = 0; j < HEIGHT; j++) {
+        for (int i = 0; i < WIDTH; i++) {
+            int id = getDataPackBiomeAt(dp, 1, (x+i)*step+step/2, y, (z+j)*step+step/2);
+            mismatches += id != cells[j*WIDTH+i];
+        }
+    }
+    return mismatches;
+}
+
+static int test_slices(void)
+{
+    DataPack *dp = load(PACK(BIOMES "," DIMENSION("overworld") "," DIMENSION("the_nether") ","
+        ROUTER("overworld") "{\"temperature\":{\"type\":\"gradient\",\"axis\":\"y\","
+        "\"from_coordinate\":-4,\"to_coordinate\":0,\"from_value\":-1,\"to_value\":1}}},"
+        "\"data/minecraft/dimension/the_end.json\":{\"generator\":{\"type\":\"noise\","
+        "\"biome_source\":{\"type\":\"fixed\",\"biome\":\"demo:cold\"}}}"));
+    if (!dp) return 1;
+    int output, ret = 0;
+    ASSERT_EQ(ret, sampleDataPackSlice(dp, &output, 0, 0, 0, 1, 1, 1), 0);
+    for (int dim = -1; dim <= 1; dim++) {
+        ASSERT_TRUE(ret, applyDataPackSeed(dp, dim, 12345));
+        for (int step = 1; step <= 4; step++) {
+            ASSERT_EQ(ret, compareSlice(dp, -32, 0, -9, step), 0);
+            ASSERT_EQ(ret, compareSlice(dp, -121, -2, 292, step), 0);
+        }
+        ASSERT_EQ(ret, compareSlice(dp, -400, 13, -130, 16), 0);
+        ASSERT_EQ(ret, compareSlice(dp, 1500, 113, -1200, 256), 0);
+    }
+    ASSERT_EQ(ret, sampleDataPackSlice(dp, NULL, 0, 0, 0, 1, 1, 1), 0);
+    ASSERT_EQ(ret, sampleDataPackSlice(dp, &output, 0, 0, 0, 1, 1, 0), 0);
+    ASSERT_EQ(ret, sampleDataPackSlice(dp, &output, 1, 0, 0, 0, 1, 1), 0);
+    ASSERT_EQ(ret, sampleDataPackSlice(dp, &output, INT32_MAX, 0, 0, 1, 1, INT32_MAX), 0);
+    ASSERT_EQ(ret, sampleDataPackSlice(dp, &output, -31000001, 0, 0, 1, 1, 1), 0);
+    ASSERT_EQ(ret, sampleDataPackSlice(dp, &output, 0, 100000, 0, 1, 1, 1), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
 static int test_work_limit(void)
 {
     char json[8192], error[256];
@@ -143,5 +187,5 @@ static int test_work_limit(void)
 int main(void)
 {
     return (test_positions() + test_default_sources() +
-        test_noise_bindings() + test_work_limit()) != 0;
+        test_noise_bindings() + test_slices() + test_work_limit()) != 0;
 }
