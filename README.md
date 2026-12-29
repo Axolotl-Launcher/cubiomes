@@ -30,12 +30,15 @@ Below is a list of all the major features in this library:
 - Structure piece and loot generation (loot generation only for 1.13+):
   - Mineshaft generation (b1.8+).
   - Stronghold generation and portal eye count (b1.8+, including eye count).
-  - Village generation (b1.8+ including loot, <1.14).
+  - Legacy villages (1.0–1.13) and blacksmith inventories (1.1–1.13).
+  - [Jigsaw structures](docs/jigsaw.md) including modern villages (1.14+),
+    bastion remnants (1.16.1+), ancient cities (1.19+) and trial chambers (1.21+).
+    Includes piece bounds, profession buildings, containers, vaults and spawners.
   - Fortress generation (1.0+).
   - End city generation (1.9+).
   - Ocean ruin generation (1.13+).
   - Abandoned camp generation (26.3+).
-- Structure loot generation (1.13+, excluding the above list): Bastions (limited), Buried Treasures, Desert Pyramids, Igloos, Jungle Temples, Pillager Outposts, Ruined Portals (OW/NE) and Shipwrecks.
+- Structure loot generation (1.13+, excluding the above list): Buried Treasures, Desert Pyramids, Igloos, Jungle Temples, Pillager Outposts, Ruined Portals (OW/NE) and Shipwrecks.
 - Arbitrary loot table support, including support for [random sequences](https://minecraft.wiki/w/Random_sequence_format).
 - Fast Xoroshiro128++ state advancement.
 

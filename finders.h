@@ -612,8 +612,13 @@ int getLootTableCountForStructure(int structure, int mc);
 /// position, chest count, and loot table and seeds for each chest. The number of pieces is
 /// returned.
 ///
-/// The buffer must hold at least `n` pieces for Fortress, Stronghold and Mineshaft, where
-/// `n` limits generation and may stop it early. End_City requires at least END_CITY_PIECES_MAX
+/// The buffer must hold at least `n` pieces for Fortress, Stronghold, Mineshaft, Village
+/// (1.14+), Bastion with NULL sv, Ancient_City and Trial_Chambers. This limit may stop
+/// generation early. Village needs sv->biome. A Bastion query with a variant always
+/// writes just the guaranteed chest piece, ignoring n. See features/jigsaw.h for a truncation
+/// indicator, profession counts, container heights, vaults and spawners.
+///
+/// End_City requires at least END_CITY_PIECES_MAX
 /// slots. Igloo requires sv->size+2 slots when it has a basement, otherwise one;
 /// Abandoned_Camp requires two; other supported types require one. For these fixed-size cases
 /// `n` is not checked against the buffer.
@@ -623,7 +628,7 @@ int getLootTableCountForStructure(int structure, int mc);
 /// coordinates.
 ///
 /// \param[out] list output buffer
-/// \param n generation limit for Fortress, Stronghold and Mineshaft (see above)
+/// \param n generation limit for variable-length structures (see above)
 /// \param stype the structure type
 /// \param ssconf the structure salt config
 /// \param[in] sv structure variant, may not be required, see the implementation

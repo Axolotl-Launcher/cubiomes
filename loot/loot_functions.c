@@ -162,8 +162,10 @@ static void set_effect_function(RandomSource* rand, ItemStack* is, const void* p
     int* varparams_int = (int*)params;
     int count = varparams_int[0];
     int effectOffset = absNextInt(rand, count);
-    MobEffectEntry* varparams_mob_effect = (MobEffectEntry *)(varparams_int + 1);
-    MobEffectEntry effect_entry = varparams_mob_effect[effectOffset];
+    // Entries follow a single int and may be unaligned on 64-bit targets.
+    MobEffectEntry effect_entry;
+    memcpy(&effect_entry, (const char *)(varparams_int + 1) + effectOffset * sizeof(effect_entry),
+           sizeof(effect_entry));
     is->mob_effect.effect = effect_entry.mob_effect->effect;
     int duration = absNextIntBetween(rand, effect_entry.min, effect_entry.max);
     if (!effect_entry.mob_effect->is_instantaneous) {
