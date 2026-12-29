@@ -116,6 +116,41 @@ static int test_rings(void)
     return ret;
 }
 
+static int check_ring_windows(int mc)
+{
+    char error[240];
+    DataPack *dp = loadDataPack(mc, 0, "{\"packs\":[{" FIXED "}]}", error, sizeof(error));
+    if (!dp) return 1;
+    int ret = 0;
+    Pos all[128], hit;
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 12345));
+    for (int i = 0; i < 128; i++)
+        ASSERT_TRUE(ret, getDataPackStronghold(dp, i, &all[i].x, &all[i].z));
+
+    // Generate a different seed between the full and out-of-order point
+    // queries. Even the final ring can be requested first after a reseed.
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 1));
+    ASSERT_EQ(ret, getDataPackStrongholds(dp, -30000, -30000, 30000, 30000, &hit, 1), 128);
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_OVERWORLD, 12345));
+    ASSERT_EQ(ret, getDataPackStrongholds(dp, -512, -512, 511, 511, NULL, 0), 0);
+    for (int i = 127; i >= 0; i--) {
+        Pos p = all[i];
+        int n = getDataPackStrongholds(dp, p.x, p.z, p.x, p.z, &hit, 1);
+        ASSERT_EQ(ret, n, 1);
+        if (n) {
+            ASSERT_EQ(ret, hit.x, p.x);
+            ASSERT_EQ(ret, hit.z, p.z);
+        }
+        ASSERT_EQ(ret, getDataPackStrongholds(dp, p.x-1, p.z, p.x-1, p.z, NULL, 0), 0);
+    }
+    ASSERT_EQ(ret, getDataPackStrongholds(dp, -30000, -30000, 30000, 30000, NULL, 0), 128);
+    ASSERT_EQ(ret, getDataPackStrongholds(dp, 0, 0, -1, 1, NULL, 0), -1);
+    ASSERT_TRUE(ret, applyDataPackSeed(dp, DIM_NETHER, 12345));
+    ASSERT_EQ(ret, getDataPackStrongholds(dp, -30000, -30000, 30000, 30000, NULL, 0), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
 static int test_vanilla_tags(void)
 {
     const char *json = "{\"packs\":[{" FIXED ","
@@ -216,5 +251,6 @@ int main(void)
     int ret = test_weighted(0,0) + test_weighted(1,0) + test_weighted(0,1);
     ret += test_exclusion() + test_rings() + test_vanilla_tags() + test_inherited_tags();
     ret += test_vanilla_pools() + test_mixed_codecs();
+    ret += check_ring_windows(MC_1_19_2) + check_ring_windows(MC_26_4);
     return ret != 0;
 }

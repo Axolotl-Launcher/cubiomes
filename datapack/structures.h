@@ -36,10 +36,8 @@ typedef struct Placement {
     int radius;
     int count, spread, distance;
     BiomeSet preferred;
-    Pos *rings;
-    int initialized, dim, vanilla;
-    int depth;
-    uint64_t seed;
+    struct RingCache *rings;
+    int vanilla, depth;
 } Placement;
 
 typedef struct {
@@ -69,6 +67,6 @@ int dpAccept(DataPack *dp, const Structure *s, int x, int z);
 int dpPlacement(Builder *b, Placement *p, const cJSON *v, int depth);
 int dpCandidate(DataPack *dp, Placement *p, int rx, int rz, Pos *at);
 int dpNearby(DataPack *dp, Placement *p, int cx, int cz, int radius);
-int dpRings(DataPack *dp, Placement *p);
+int dpRingNear(const DataPack *dp, Placement *p, int index, int x0, int z0, int x1, int z1);
 int dpVanillaRings(Builder *b, Placement *p);
 #endif

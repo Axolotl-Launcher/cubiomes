@@ -1,7 +1,7 @@
 #ifndef CUBIOMES_DATAPACK_H_
 #define CUBIOMES_DATAPACK_H_
 
-#include "generator.h"
+#include "finders.h"
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -66,6 +66,10 @@ int getDataPackStarts(DataPack *pack, int x0, int z0, int x1, int z1,
 /// Return a vanilla stronghold stair position, adjusting for preferred biome tags.
 /// Iterate indices 0..127. A zero result may be an individual biome rejection.
 int getDataPackStronghold(DataPack *pack, int index, int *x, int *z);
+/// As above, for an inclusive block rectangle. Returns a count like
+/// getDataPackStarts, avoiding unrelated biome searches on Java 1.19.3+.
+int getDataPackStrongholds(DataPack *pack, int x0, int z0, int x1, int z1,
+        Pos *out, int capacity);
 /// For vanilla candidates returned by getStructurePos. Suppresses sets
 /// replaced by the pack, and applies the active biome source and tags.
 int isViableDataPackStructurePos(DataPack *pack, int structureType, int x, int z);

@@ -3,12 +3,28 @@
 #include <math.h>
 #define PI 3.14159265358979323846
 
+typedef struct {
+    Pos chunk;
+    int adjusted;
+    uint64_t rng;
+} RingPosition;
+
+// An exclusion zone may refer to the same placement as another set. Share
+// its cache key and positions so a seed change cannot invalidate only one.
+struct RingCache {
+    uint64_t seed;
+    int dim, ready;
+    RingPosition positions[];
+};
+
+static Pos ringPosition(const DataPack *dp, Placement *p, int index);
+
 static int allocateRings(Builder *b, Placement *p)
 {
     Structures *s = b->pack->structures;
     if ((s->rings += p->count) > 4096)
         return dpFail(b, "Too many concentric ring positions", NULL);
-    p->rings = dpAlloc(b, p->count, sizeof(Pos));
+    p->rings = dpAlloc(b, 1, sizeof(*p->rings) + p->count * sizeof(RingPosition));
     return p->rings != NULL;
 }
 
@@ -151,9 +167,9 @@ int dpCandidate(DataPack *dp, Placement *p, int rx, int rz, Pos *at)
     uint64_t seed = dp->generator.seed;
     int x, z;
     if (p->count) {
-        if (!dpRings(dp, p)) return 0;
-        x = p->rings[rx].x;
-        z = p->rings[rx].z;
+        Pos chunk = ringPosition(dp, p, rx);
+        x = chunk.x;
+        z = chunk.z;
     } else if (p->vanilla) {
         if (!getStructurePos(p->vanilla, dp->mc, seed, rx, rz, at)) return 0;
         x = at->x >> 4;
@@ -181,6 +197,8 @@ int dpNearby(DataPack *dp, Placement *p, int cx, int cz, int radius)
         for (int x = x0; x <= x1; x++) {
             Pos at;
             if (dp->structures->budget < 0) return 0;
+            if (p->count && !dpRingNear(dp, p, x, (cx-radius)*16, (cz-radius)*16,
+                    (cx+radius)*16, (cz+radius)*16)) continue;
             if (!dpCandidate(dp, p, x, z, &at)) continue;
             int dx = (at.x >> 4) - cx, dz = (at.z >> 4) - cz;
             if (dx >= -radius && dx <= radius && dz >= -radius && dz <= radius)
@@ -215,11 +233,12 @@ static Pos adjust(const DataPack *dp, const BiomeSet *preferred, uint64_t *rng, 
     return chunk;
 }
 
-int dpRings(DataPack *dp, Placement *p)
+static void prepareRings(const DataPack *dp, Placement *p)
 {
+    struct RingCache *cache = p->rings;
     uint64_t seed = dp->generator.seed;
     int dim = dp->generator.dim;
-    if (p->initialized && p->dim == dim && p->seed == seed) return 1;
+    if (cache->ready && cache->dim == dim && cache->seed == seed) return;
     uint64_t rng;
     setSeed(&rng, seed);
     double angle = 2.0 * PI * nextDouble(&rng);
@@ -228,12 +247,16 @@ int dpRings(DataPack *dp, Placement *p)
         double radius = (4.0 + 6.0*ring + (nextDouble(&rng) - 0.5)*2.5) * p->distance;
         int x = (int)floor(cos(angle) * radius + 0.5);
         int z = (int)floor(sin(angle) * radius + 0.5);
-        uint64_t local, *r = &rng;
-        if (dp->mc > MC_1_19_2) {
-            setSeed(&local, nextLong(&rng));
-            r = &local;
+        RingPosition *pos = cache->positions+i;
+        pos->adjusted = dp->mc <= MC_1_19_2;
+        if (pos->adjusted) {
+            // Earlier releases advance this same RNG while adjusting a
+            // position. Skipping a search would move all subsequent rings.
+            pos->chunk = adjust(dp, &p->preferred, &rng, x, z);
+        } else {
+            pos->chunk = (Pos){x, z};
+            setSeed(&pos->rng, nextLong(&rng));
         }
-        p->rings[i] = adjust(dp, &p->preferred, r, x, z);
         angle += 2.0 * PI / spread;
         if (++inRing == spread) {
             ring++;
@@ -243,10 +266,31 @@ int dpRings(DataPack *dp, Placement *p)
             angle += nextDouble(&rng) * PI * 2.0;
         }
     }
-    p->seed = seed;
-    p->dim = dim;
-    p->initialized = 1;
-    return 1;
+    cache->seed = seed;
+    cache->dim = dim;
+    cache->ready = 1;
+}
+
+int dpRingNear(const DataPack *dp, Placement *p, int index, int x0, int z0, int x1, int z1)
+{
+    prepareRings(dp, p);
+    const RingPosition *pos = p->rings->positions + index;
+    // The preferred-biome search visits quart offsets -28 through +28
+    // from the chunk center. It can move the start by at most seven chunks.
+    int margin = pos->adjusted ? 0 : 112;
+    int x = pos->chunk.x * 16, z = pos->chunk.z * 16;
+    return x >= x0 - margin && x <= x1 + margin && z >= z0 - margin && z <= z1 + margin;
+}
+
+static Pos ringPosition(const DataPack *dp, Placement *p, int index)
+{
+    prepareRings(dp, p);
+    RingPosition *pos = p->rings->positions + index;
+    if (!pos->adjusted) {
+        pos->chunk = adjust(dp, &p->preferred, &pos->rng, pos->chunk.x, pos->chunk.z);
+        pos->adjusted = 1;
+    }
+    return pos->chunk;
 }
 
 int getDataPackStronghold(DataPack *dp, int index, int *x, int *z)
@@ -254,12 +298,31 @@ int getDataPackStronghold(DataPack *dp, int index, int *x, int *z)
     if (!dp || !dp->ready || dp->generator.dim != DIM_OVERWORLD || !x || !z ||
         (unsigned)index >= 128 || dp->structures->replaced[Stronghold]) return 0;
     Placement *p = dp->structures->strongholds;
-    if (!dpRings(dp, p)) return 0;
-    int x0 = p->rings[index].x * 16;
-    int z0 = p->rings[index].z * 16;
+    Pos pos = ringPosition(dp, p, index);
+    int x0 = pos.x * 16;
+    int z0 = pos.z * 16;
     if ((dp->structures->modified[Stronghold] || hasDataPackBiomeSource(dp, DIM_OVERWORLD)) &&
         !isViableDataPackStructurePos(dp, Stronghold, x0, z0)) return 0;
     *x = x0 + 4;
     *z = z0 + 4;
     return 1;
+}
+
+int getDataPackStrongholds(DataPack *dp, int x0, int z0, int x1, int z1,
+        Pos *out, int capacity)
+{
+    if (!dp || !dp->ready || !dpBounds(x0, z0) || !dpBounds(x1, z1) ||
+        x0 > x1 || z0 > z1 || capacity < 0 || (capacity && !out)) return -1;
+    if (dp->generator.dim != DIM_OVERWORLD || dp->structures->replaced[Stronghold]) return 0;
+    Placement *p = dp->structures->strongholds;
+    int n = 0;
+    for (int i = 0; i < p->count; i++) {
+        if (!dpRingNear(dp, p, i, x0-4, z0-4, x1-4, z1-4)) continue;
+        int x, z;
+        if (!getDataPackStronghold(dp, i, &x, &z) ||
+            x < x0 || x > x1 || z < z0 || z > z1) continue;
+        if (n < capacity) out[n] = (Pos){x, z};
+        n++;
+    }
+    return n;
 }

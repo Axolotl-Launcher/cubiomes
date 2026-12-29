@@ -332,6 +332,7 @@ int getDataPackStarts(DataPack *dp, int x0, int z0, int x1, int z1,
             for (int rx = rx0; rx <= rx1; rx++) {
                 Pos at;
                 if (ss->budget < 0) return -1;
+                if (p->count && !dpRingNear(dp, p, rx, x0, z0, x1, z1)) continue;
                 if (!dpCandidate(dp, p, rx, rz, &at) ||
                     at.x < x0 || at.x > x1 || at.z < z0 || at.z > z1) continue;
                 int index = selectStart(dp, set, at);

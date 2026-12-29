@@ -114,12 +114,14 @@ templates referenced by starting pools. It does not expand custom buildings.
   the work limit. Split large requests into tiles.
 - Keep the usual vanilla `getStructurePos` and terrain checks. Substitute
   `isViableDataPackStructurePos` for the biome check and
-  `getDataPackStronghold` for vanilla ring positions. Overridden sets only
+  `getDataPackStrongholds` for vanilla ring positions in a rectangle.
+  From 1.19.3 on, the sampler searches only the candidates within reach
+  of the rectangle, caching their adjusted positions for the current seed. Overridden sets only
   appear in the data pack results. Nested tag changes propagate to
   vanilla structure tags. For example, replacing `#minecraft:is_beach`
-  changes beached shipwrecks and buried treasure. Query all 128 vanilla
-  stronghold indices, skipping individual rejected positions. Data pack
-  IDs are local to the profile.
+  changes beached shipwrecks and buried treasure. For a specific ring
+  index, use `getDataPackStronghold`. A zero result skips that individual
+  position. Data pack IDs are local to the profile.
   Discard dependent caches, filters and selections when replacing a profile.
 - Jigsaw starts support absolute and uniform heights, rotated single and
   legacy single templates, empty elements, named anchors and Overworld
