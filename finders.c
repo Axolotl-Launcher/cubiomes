@@ -2086,16 +2086,19 @@ int isViableStructurePos(int structureType, Generator *g, int x, int z, uint32_t
     switch (structureType)
     {
     case Trail_Ruins:
+    case Abandoned_Camp:
     {
-        // The rotated tower can extend into another chunk. Check its actual
-        // center at WORLD_SURFACE_WG - 15, including underground biomes.
+        // Check the rotated root at WORLD_SURFACE_WG, including the tower's
+        // -15 offset. The camp's actual biome also selects its tent variant.
         Pos3 center;
         JigsawOptions options = {.flags = g->flags};
-        if (!getJigsawStart(&center, Trail_Ruins, NULL, g->mc, g->seed, x, z, &options))
+        if (!getJigsawStart(&center, structureType, NULL, g->mc, g->seed, x, z, &options))
             goto L_not_viable;
         id = getBiomeAt(g, 4, center.x >> 2, center.y >> 2, center.z >> 2);
-        if (!isViableFeatureBiome(g->mc, Trail_Ruins, id))
+        if (!isViableFeatureBiome(g->mc, structureType, id))
             goto L_not_viable;
+        if (structureType == Abandoned_Camp)
+            viable = id;
         goto L_viable;
     }
     case Ocean_Ruin:
@@ -2346,10 +2349,6 @@ L_feature:
 
     case Trial_Chambers:
         if (g->mc <= MC_1_20) goto L_not_viable;
-        goto L_jigsaw;
-
-    case Abandoned_Camp:
-        if (g->mc < MC_26_3) goto L_not_viable;
 L_jigsaw:
         {
             StructureVariant sv;

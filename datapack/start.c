@@ -198,14 +198,6 @@ static int surface(void *context, int x, int z)
     return dpHeight(context, x, z);
 }
 
-static void footprint(Pos3 *pos, int x, int z, int rot, int width, int depth, Pos3 anchor)
-{
-    Pos3 end = rotate(width-1, 0, depth-1, rot);
-    Pos3 delta = rotate(anchor.x, 0, anchor.z, rot);
-    pos->x = (2 * (x - delta.x) + end.x) / 2;
-    pos->z = (2 * (z - delta.z) + end.z) / 2;
-}
-
 static int center(DataPack *dp, const Start *s, int x, int z, Pos3 *pos)
 {
     uint64_t seed = dp->generator.seed;
@@ -228,11 +220,7 @@ static int center(DataPack *dp, const Start *s, int x, int z, Pos3 *pos)
         uint64_t rng = chunkGenerateRnd(seed, x >> 4, z >> 4);
         if (s->uniform) y += nextInt(&rng, s->maxY - s->minY + 1);
         if (s->type == Abandoned_Camp) {
-            // All 18 tent pools use the same footprints. Entries 3 and 8
-            // are six blocks wide, the remaining eight are square.
-            int rot = nextInt(&rng, 4), choice = nextInt(&rng, 10);
-            int width = choice == 2 || choice == 7 ? 6 : 8;
-            footprint(pos, x, z, rot, width, 8, (Pos3){0});
+            *pos = campCenter(x, z, &rng);
         } else if (s->roots) {
             if (!s->count) return 0;
             int rot = nextInt(&rng, 4), draw = nextInt(&rng, s->total);
@@ -240,7 +228,7 @@ static int center(DataPack *dp, const Start *s, int x, int z, Pos3 *pos)
             while (draw >= r->weight) draw -= (r++)->weight;
             if (r->empty) return 0;
             if (!r->estimated)
-                footprint(pos, x, z, rot, r->x, r->z, r->anchor);
+                *pos = footprintCenter(x, z, rot, r->x, r->z, r->anchor);
         }
     }
     if (project && dp->generator.dim == DIM_OVERWORLD) {

@@ -78,7 +78,8 @@ uint64_t getTrailRuinsLootSeed(Pos3 pos);
 int isOutpostOvergrown(Pos3 pos);
 
 /// Return the block position used for the jigsaw start biome test without
-/// expanding the layout. X and Z identify a start chunk. Only the height
+/// expanding the layout. Also supports Abandoned_Camp from MC_26_3.
+/// X and Z identify a start chunk. Only the height
 /// callback, its data and flags are used. Returns zero for invalid inputs.
 int getJigsawStart(Pos3 *center, int stype, const StructureVariant *sv,
         int mc, uint64_t seed, int x, int z, JigsawOptions *options);

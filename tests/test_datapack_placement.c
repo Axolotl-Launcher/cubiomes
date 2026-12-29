@@ -1,6 +1,7 @@
 #include "testing.h"
 #include "../datapack.h"
 #include "../finders.h"
+#include "../features/jigsaw.h"
 
 #define FIXED "\"data/minecraft/dimension/overworld.json\":{\"generator\":{" \
     "\"type\":\"noise\",\"biome_source\":{\"type\":\"fixed\",\"biome\":\"plains\"}}}"
@@ -229,6 +230,44 @@ static int test_vanilla_pools(void)
     return ret;
 }
 
+static int test_camp_biomes(void)
+{
+    // The tent selected for (2976, -1152) is six blocks wide. Its center
+    // is in forest even though the chunk origin is in taiga.
+    const struct { int x, z, biome; } cases[] = {
+        {2976, -1152, forest}, {-4096, -3328, savanna}, {3120, 1536, taiga},
+        {-1968, -816, 0}, {256, -3488, 0},
+    };
+    DataPack *dp = profile("{\"packs\":[{\"data/minecraft/worldgen/structure_set/abandoned_camp.json\":"
+        "{\"placement\":{\"type\":\"random_spread\",\"spacing\":37,\"separation\":8,\"salt\":91231127},"
+        "\"structures\":[{\"structure\":\"minecraft:abandoned_camp_taiga\",\"weight\":1},"
+        "{\"structure\":\"minecraft:abandoned_camp_savanna\",\"weight\":1},"
+        "{\"structure\":\"minecraft:abandoned_camp_forest\",\"weight\":1}]}}]}", 1);
+    if (!dp) return 1;
+    int ret = 0;
+    Generator g;
+    setupGenerator(&g, MC_26_4, 0);
+    applySeed(&g, DIM_OVERWORLD, 12345);
+    for (size_t i = 0; i < sizeof(cases)/sizeof(*cases); i++) {
+        int x = cases[i].x, z = cases[i].z, id = cases[i].biome;
+        ASSERT_EQ(ret, isViableStructurePos(Abandoned_Camp, &g, x, z, 0), id);
+        ASSERT_EQ(ret, isViableStructurePos(Abandoned_Camp, &g, x+15, z+15, 0), id);
+        DataPackStart at;
+        int n = getDataPackStarts(dp, x, z, x, z, -1, &at, 1);
+        ASSERT_EQ(ret, n, id != 0);
+        if (n == 1)
+            ASSERT_EQ(ret, at.structure, id == taiga ? 0 : id == savanna ? 1 : 2);
+    }
+    Pos3 center;
+    ASSERT_NONZERO(ret, getJigsawStart(&center, Abandoned_Camp, NULL, MC_26_3, 12345, 2976, -1152, NULL));
+    ASSERT_EQ(ret, center.x, 2973);
+    ASSERT_EQ(ret, center.y, 70);
+    ASSERT_EQ(ret, center.z, -1155);
+    ASSERT_EQ(ret, getJigsawStart(&center, Abandoned_Camp, NULL, MC_26_2, 12345, 0, 0, NULL), 0);
+    freeDataPack(dp);
+    return ret;
+}
+
 static int test_mixed_codecs(void)
 {
     const char *json = "{\"packs\":[{" FIXED "," ENTRY("one","plains") "," POOL ","
@@ -250,7 +289,7 @@ int main(void)
 {
     int ret = test_weighted(0,0) + test_weighted(1,0) + test_weighted(0,1);
     ret += test_exclusion() + test_rings() + test_vanilla_tags() + test_inherited_tags();
-    ret += test_vanilla_pools() + test_mixed_codecs();
+    ret += test_vanilla_pools() + test_camp_biomes() + test_mixed_codecs();
     ret += check_ring_windows(MC_1_19_2) + check_ring_windows(MC_26_4);
     return ret != 0;
 }

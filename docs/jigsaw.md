@@ -134,6 +134,12 @@ graph or computing loot. It accepts the same variant, generator flags and
 optional height callback as the layout API. Its success describes a candidate
 and does not certify biome eligibility.
 
+For abandoned camps in 26.3 and later, `getJigsawStart` projects the rotated
+tent center onto `WORLD_SURFACE_WG`. A nonzero `isViableStructurePos` result
+for this structure gives the biome to pass to `getVariant`. For seed 12345,
+the camp at (2976, −1152) starts in forest at (2973, 70, −1155), even though
+the chunk origin is in taiga. Use `getAbandonedCampPieces` for camp loot.
+
 ## Accuracy and cost
 
 The prediction covers vanilla piece placement and template markers. Terrain

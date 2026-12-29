@@ -20,6 +20,24 @@ static inline Pos3 rotate(int x, int y, int z, int rot)
     }
 }
 
+// The game averages the inclusive bounds with integer division toward zero.
+static inline Pos3 footprintCenter(int x, int z, int rot, int width, int depth, Pos3 anchor)
+{
+    Pos3 end = rotate(width-1, 0, depth-1, rot);
+    Pos3 delta = rotate(anchor.x, 0, anchor.z, rot);
+    return (Pos3){(2 * (x - delta.x) + end.x) / 2, 0,
+                  (2 * (z - delta.z) + end.z) / 2};
+}
+
+static inline Pos3 campCenter(int x, int z, uint64_t *rng)
+{
+    // All 18 biome variants use the same footprints. Only tents 3 and 8
+    // are six blocks wide. Height is projected at the rotated center.
+    int rot = nextInt(rng, 4);
+    int tent = 1 + nextInt(rng, 10);
+    return footprintCenter(x, z, rot, tent == 3 || tent == 8 ? 6 : 8, 8, (Pos3){0});
+}
+
 static inline Pos3 add(Pos3 a, Pos3 b)
 {
     return (Pos3){a.x + b.x, a.y + b.y, a.z + b.z};

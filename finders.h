@@ -527,6 +527,7 @@ static inline uint64_t getShadow(uint64_t seed)
 /// function call, but will be restored upon return.
 /// The 'flags' argument is optional structure specific information, such as the
 /// biome variant for villages.
+/// A nonzero result for an abandoned camp is its projected tent biome.
 int isViableStructurePos(int structType, Generator *g, int blockX, int blockZ, uint32_t flags);
 
 /// Checks if the specified structure type could generate in the given biome.
